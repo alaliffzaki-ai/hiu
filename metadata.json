@@ -1,0 +1,6 @@
+{
+  "name": "Concert Stage",
+  "description": "3D autonomous concert stage simulator and DIY live production studio with Web Audio spatial sound, CapCut-style timeline, preset venues, real-time video recording, and AI show director.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

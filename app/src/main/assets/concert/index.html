@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#060810" />
+  <title>Concert Stage 3D</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="appRoot">
+    <!-- Main 3D Viewport -->
+    <canvas id="stageCanvas" aria-label="Concert Stage 3D Viewport"></canvas>
+
+    <!-- Optical Glare / Anamorphic Flare / DOF Vignette / Motion Blur / Fan-Cam POV -->
+    <div id="glareOverlay" class="fx-overlay" aria-hidden="true"></div>
+    <div id="anamorphicFlare" class="fx-overlay" aria-hidden="true"></div>
+    <div id="flashOverlay" class="fx-overlay" aria-hidden="true"></div>
+    <div id="focusVignette" class="fx-overlay" aria-hidden="true"></div>
+    <div id="motionBlurOverlay" class="fx-overlay" aria-hidden="true"></div>
+    <div id="fanCamOverlay" class="fx-overlay fancam-overlay hidden" aria-hidden="true">
+      <span class="fc-hand fc-l"></span>
+      <span class="fc-hand fc-r"></span>
+      <span class="fc-stick fc-l"></span>
+      <span class="fc-stick fc-r"></span>
+    </div>
+
+    <!-- Rule of Thirds & Center Crosshair Overlay -->
+    <div id="thirdsOverlay" class="fx-overlay thirds-grid hidden" aria-hidden="true">
+      <span class="t-v1"></span><span class="t-v2"></span>
+      <span class="t-h1"></span><span class="t-h2"></span>
+      <span class="t-cross">+</span>
+    </div>
+
+    <!-- Broadcast Safe Frame Monitor Overlay -->
+    <div id="broadcastOverlay" class="fx-overlay broadcast-frame hidden" aria-hidden="true">
+      <div class="bc-top">
+        <span class="bc-live">● LIVE</span>
+        <span id="bcLensReadout" class="bc-mono">22mm · f/2.0 · AF</span>
+        <span id="bcRigReadout" class="bc-mono">MANUAL</span>
+      </div>
+      <div class="bc-bottom">
+        <span id="bcFocusReadout" class="bc-mono">FOCUS 35m</span>
+        <div class="bc-meters"><i id="bcVuL"></i><i id="bcVuR"></i></div>
+      </div>
+    </div>
+
+    <!-- CCTV Multi-Camera Matrix View -->
+    <div id="cctvOverlay" class="cctv-overlay hidden" aria-label="CCTV Multi Camera View">
+      <div class="cctv-header">
+        <span class="cctv-title">CCTV LIVE MATRIX</span>
+        <div class="cctv-layout-btns">
+          <button id="cctvSingleBtn" class="pill-btn" type="button">1×1</button>
+          <button id="cctv2x2Btn" class="pill-btn active" type="button">2×2</button>
+          <button id="cctv3x3Btn" class="pill-btn" type="button">3×3</button>
+          <button id="cctvTintBtn" class="pill-btn" type="button">NV</button>
+          <button id="cctvExitBtn" class="pill-btn primary" type="button" data-i18n="exitCctv">Keluar CCTV</button>
+        </div>
+      </div>
+      <div class="cctv-grid grid-2x2" id="cctvGrid"></div>
+    </div>
+
+    <!-- Real-time Draggable Picture-in-Picture (PIP) Camera Monitor -->
+    <div id="pipWindow" class="pip-window hidden" data-size="md" data-pos="bl">
+      <div class="pip-header" id="pipDragHandle">
+        <span class="pip-dot"></span>
+        <button id="pipPrevBtn" class="pip-icon-btn" type="button" title="Prev Cam">&lt;</button>
+        <span id="pipCamLabel" class="pip-title">PIP</span>
+        <button id="pipNextBtn" class="pip-icon-btn" type="button" title="Next Cam">&gt;</button>
+        <div class="pip-actions">
+          <button id="pipSizeBtn" class="pip-icon-btn" type="button" title="Size">⤢</button>
+          <button id="pipPosBtn" class="pip-icon-btn" type="button" title="Position">⇄</button>
+          <button id="pipCloseBtn" class="pip-icon-btn" type="button" title="Close">✕</button>
+        </div>
+      </div>
+      <canvas id="pipCanvas" width="320" height="180" title="Tap to swap camera"></canvas>
+    </div>
+
+    <!-- Free Camera Operator Dual Virtual Controls -->
+    <div id="camOpControls" class="camop-controls hidden">
+      <div class="dpad" id="moveStick" aria-label="Move Camera">
+        <button data-move="fwd" type="button">▲</button>
+        <div class="dpad-mid">
+          <button data-move="left" type="button">◀</button>
+          <button data-move="reset" type="button">●</button>
+          <button data-move="right" type="button">▶</button>
+        </div>
+        <button data-move="back" type="button">▼</button>
+      </div>
+      <div class="elev-pad">
+        <button data-move="up" type="button">+</button>
+        <button data-move="down" type="button">−</button>
+        <button id="camOpSpeedBtn" class="speed-pill-btn" type="button">RUN</button>
+      </div>
+    </div>
+
+    <!-- Floating Center-Top "Watch" Capsule Button (Always reachable) -->
+    <button id="watchCapsuleBtn" class="watch-capsule glass" type="button" aria-label="Toggle Watch Mode">
+      <span class="watch-eye">◉</span>
+      <span id="watchCapsuleLabel" data-i18n="watch">Watch</span>
+    </button>
+
+    <!-- Top Main HUD Bar -->
+    <header id="topBar" class="top-bar glass">
+      <div class="top-left-cluster">
+        <button id="hdToggleBtn" class="pill-btn hd-btn" type="button" title="HD Graphics">HD</button>
+        <button id="screenshotBtn" class="pill-btn" type="button" title="Screenshot">
+          <span>📷</span><span class="hide-sm" data-i18n="screenshot">Foto</span>
+        </button>
+        <button id="deskViewToggleBtn" class="pill-btn desk-btn" type="button" title="3D FOH Desk / 2D UI">
+          <span>🎛</span><span id="deskViewLabel" class="hide-sm" data-i18n="desk3d">Meja 3D</span>
+        </button>
+        <button id="backstageBtn" class="pill-btn bs-open-btn" type="button" title="Backstage 2D / Wardrobe / Shop / Training">
+          <span>🎭</span><span class="hide-sm" data-i18n="backstage">Backstage</span>
+        </button>
+        <span id="fpsBadge" class="telemetry-pill">60 FPS</span>
+        <span id="budgetBadge" class="telemetry-pill budget-pill hide-sm">GPU OK</span>
+        <span id="recBadge" class="rec-pill hidden"><i class="rec-dot"></i><span id="recTimeText">00:00</span></span>
+      </div>
+
+      <div class="top-center-spacer" aria-hidden="true"></div>
+
+      <div class="top-actions">
+        <div id="compassWidget" class="compass-widget" title="Stage Direction">
+          <span id="compassArrow" class="compass-arrow">▲</span>
+        </div>
+        <button id="aiDirectorBtn" class="pill-btn accent-ai" type="button" title="AI Show Director">
+          <span>✦</span><span class="hide-sm" data-i18n="aiDirector">AI</span>
+        </button>
+        <button id="recordToggleBtn" class="pill-btn accent-rec" type="button" title="Record Video">
+          <span class="rec-icon">●</span><span class="hide-sm" data-i18n="record">Rakam</span>
+        </button>
+        <button id="pipToggleBtn" class="pill-btn" type="button" title="PIP">PIP</button>
+        <button id="langQuickBtn" class="pill-btn" type="button" title="Language">BM</button>
+      </div>
+    </header>
+
+    <!-- Compact Mode Pill Strip -->
+    <nav id="modeStrip" class="mode-strip glass" role="tablist" aria-label="Operating Mode">
+      <button class="mode-btn active" data-mode="build" type="button" data-i18n="modeBuild">Bina</button>
+      <button class="mode-btn" data-mode="show" type="button" data-i18n="modeShow">Tonton</button>
+      <button class="mode-btn" data-mode="cameraOp" type="button" data-i18n="modeCamOp">Jurukamera</button>
+      <button class="mode-btn" data-mode="cctv" type="button" data-i18n="modeCctv">CCTV</button>
+    </nav>
+
+    <!-- Left/Right Control Panel Toggle Arrow -->
+    <button id="hudSideToggle" class="hud-arrow hud-arrow-right" type="button" aria-label="Toggle Control Panels">←</button>
+
+    <!-- Floating Quick Selection / Transform Bar (Build Mode) -->
+    <div id="selectionBar" class="selection-bar glass hidden">
+      <span id="selectedLabel" class="sel-label">—</span>
+      <div class="sel-actions">
+        <button id="selMoveBtn" class="mini-btn active" data-tool="move" type="button" data-i18n="toolMove">Gerak</button>
+        <button id="selRotBtn" class="mini-btn" data-tool="rotate" type="button" data-i18n="toolRotate">Putar</button>
+        <button id="selScaleBtn" class="mini-btn" data-tool="scale" type="button" data-i18n="toolScale">Saiz</button>
+        <button id="selDupBtn" class="mini-btn" type="button" data-i18n="duplicate">Klon</button>
+        <button id="selDelBtn" class="mini-btn danger" type="button" data-i18n="delete">Padam</button>
+      </div>
+    </div>
+
+    <!-- Right Feature Drawer (GrandMA3 / FOH & DIY Control Panels) -->
+    <aside id="sideDrawer" class="side-drawer glass closed" aria-label="Feature Control Panels">
+      <div class="drawer-tabs" id="drawerTabs">
+        <button class="tab-btn active" data-tab="console" type="button" data-i18n="tabConsole">Konsol</button>
+        <button class="tab-btn" data-tab="lights" type="button" data-i18n="tabLights">Lampu</button>
+        <button class="tab-btn" data-tab="spot" type="button" data-i18n="tabSpot">Spot/Stick</button>
+        <button class="tab-btn" data-tab="artist" type="button" data-i18n="tabArtist">Artis</button>
+        <button class="tab-btn" data-tab="presets" type="button" data-i18n="tabPresets">Templat</button>
+        <button class="tab-btn" data-tab="stage" type="button" data-i18n="tabStage">DIY Pentas</button>
+        <button class="tab-btn" data-tab="led" type="button" data-i18n="tabLed">LED</button>
+        <button class="tab-btn" data-tab="sfx" type="button" data-i18n="tabSfx">SFX</button>
+        <button class="tab-btn" data-tab="camera" type="button" data-i18n="tabCamera">Kamera</button>
+        <button class="tab-btn" data-tab="audio" type="button" data-i18n="tabAudio">Audio</button>
+        <button class="tab-btn" data-tab="settings" type="button" data-i18n="tabSettings">Tetapan</button>
+      </div>
+      <div class="drawer-body" id="drawerBody"></div>
+    </aside>
+
+    <!-- Collapsible GrandMA3 Bottom Quick Console Bar -->
+    <section id="consoleBar" class="console-bar glass" aria-label="GrandMA3 Quick Console">
+      <button id="consoleBarToggle" class="console-collapse-btn" type="button" title="Toggle Console Bar">▾</button>
+      <div class="console-bar-inner" id="consoleBarInner">
+        <div class="pos-btn-group">
+          <button class="pos-btn active" data-pos="1" type="button">POS 1</button>
+          <button class="pos-btn" data-pos="2" type="button">POS 2</button>
+          <button class="pos-btn" data-pos="3" type="button">POS 3</button>
+          <button class="pos-btn" data-pos="4" type="button">POS 4</button>
+          <button class="pos-btn" data-pos="5" type="button">POS 5</button>
+        </div>
+        <div class="console-util-group">
+          <button id="killCuesBtn" class="kill-cues-btn" type="button" data-i18n="killCues">KILL CUES</button>
+          <button id="resetConsoleBtn" class="reset-red-btn" type="button" data-i18n="resetAll">RESET</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom Timeline Toggle (^ / v) -->
+    <button id="hudTimelineToggle" class="hud-arrow hud-arrow-bottom" type="button" aria-label="Toggle Timeline">^</button>
+
+    <!-- CapCut-Style Multi-Track Timeline Drawer (up to 50 min / 3000s) -->
+    <section id="timelineDrawer" class="timeline-drawer glass hidden" aria-label="Concert Timeline">
+      <div class="tl-toolbar">
+        <div class="tl-transport">
+          <button id="tlRewindBtn" class="tl-btn" type="button" title="Start">⏮</button>
+          <button id="tlPrevBeatBtn" class="tl-btn" type="button" title="Previous Beat">|&lt;</button>
+          <button id="tlPlayBtn" class="tl-btn primary" type="button" title="Play/Pause">▶</button>
+          <button id="tlNextBeatBtn" class="tl-btn" type="button" title="Next Beat">&gt;|</button>
+          <button id="tlStopBtn" class="tl-btn" type="button" title="Stop">■</button>
+          <span id="tlTimecode" class="tl-timecode">00:00.00 / 50:00</span>
+        </div>
+        <div class="tl-tools">
+          <button id="tlMarkBeatBtn" class="tl-btn accent-amber" type="button" data-i18n="tapBeat">Tap Beat</button>
+          <button id="tlAddClipBtn" class="tl-btn accent-cyan" type="button" data-i18n="addSlot">+ Slot</button>
+          <button id="tlDelClipBtn" class="tl-btn danger" type="button" data-i18n="delSlot">Padam</button>
+          <button id="tlZoomOutBtn" class="tl-btn" type="button">−</button>
+          <button id="tlZoomInBtn" class="tl-btn" type="button">+</button>
+          <button id="tlGuardBtn" class="tl-btn" type="button" title="Touch Guard">🔓</button>
+        </div>
+      </div>
+
+      <div class="tl-body">
+        <div class="tl-labels">
+          <div class="tl-label tl-ruler-pad">TIME</div>
+          <div class="tl-label" data-track="audio"><span>AUDIO</span></div>
+          <div class="tl-label" data-track="mechanical"><span data-i18n="trackMech">MEKANIK</span><button class="tl-lock-btn" data-lock-track="mechanical" type="button">🔓</button></div>
+          <div class="tl-label" data-track="lights"><span data-i18n="trackLights">LAMPU</span><button class="tl-lock-btn" data-lock-track="lights" type="button">🔓</button></div>
+          <div class="tl-label" data-track="sfx"><span data-i18n="trackSfx">SFX</span><button class="tl-lock-btn" data-lock-track="sfx" type="button">🔓</button></div>
+          <div class="tl-label" data-track="led"><span data-i18n="trackLed">LED</span><button class="tl-lock-btn" data-lock-track="led" type="button">🔓</button></div>
+          <div class="tl-label" data-track="camera"><span data-i18n="trackCam">KAMERA</span><button class="tl-lock-btn" data-lock-track="camera" type="button">🔓</button></div>
+          <div class="tl-label" data-track="crowd"><span data-i18n="trackCrowd">PENONTON</span><button class="tl-lock-btn" data-lock-track="crowd" type="button">🔓</button></div>
+          <div class="tl-label" data-track="lightstick"><span data-i18n="trackStick">LIGHTSTICK</span><button class="tl-lock-btn" data-lock-track="lightstick" type="button">🔓</button></div>
+          <div class="tl-label" data-track="performer"><span data-i18n="trackPerformer">ARTIS</span><button class="tl-lock-btn" data-lock-track="performer" type="button">🔓</button></div>
+        </div>
+        <div class="tl-scroll" id="tlScroll">
+          <div class="tl-lanes" id="tlLanes">
+            <canvas id="tlRulerCanvas" class="tl-ruler" height="24"></canvas>
+            <div id="chapterStrip" class="chapter-strip" aria-hidden="true"></div>
+            <div class="tl-lane tl-audio-lane" data-track="audio" id="tlAudioLane">
+              <canvas id="audioWaveCanvas" height="29"></canvas>
+              <div id="beatMarkersLayer" class="beat-markers-layer"></div>
+            </div>
+            <div class="tl-lane" data-track="mechanical"></div>
+            <div class="tl-lane" data-track="lights"></div>
+            <div class="tl-lane" data-track="sfx"></div>
+            <div class="tl-lane" data-track="led"></div>
+            <div class="tl-lane" data-track="camera"></div>
+            <div class="tl-lane" data-track="crowd"></div>
+            <div class="tl-lane" data-track="lightstick"></div>
+            <div class="tl-lane" data-track="performer"></div>
+            <div id="tlPlayhead" class="tl-playhead" aria-hidden="true"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="tlTouchShield" class="tl-touch-shield hidden">
+        <span data-i18n="timelineLocked">Timeline dikunci (penapis anti-salah-tekan)</span>
+        <button id="tlUnlockBtn" class="tl-btn primary" type="button" data-i18n="unlock">Buka Kunci</button>
+      </div>
+    </section>
+
+    <!-- Hidden File Inputs (Browser fallback outside Android SAF) -->
+    <input id="audioFileInput" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a" hidden />
+    <input id="ledMediaInput" type="file" accept="image/*,video/*" hidden />
+    <input id="projectJsonInput" type="file" accept="application/json,.json,.stage" hidden />
+
+    <!-- Hidden Safe Audio Element (user-uploaded audio only) -->
+    <audio id="concertAudio" crossorigin="anonymous" preload="auto" playsinline></audio>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- Modal for Adding/Editing Timeline Slot -->
+    <div id="slotModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card glass">
+        <div class="modal-header">
+          <h3 id="slotModalTitle" data-i18n="addSlotTitle">Tambah Slot Timeline</h3>
+          <button id="slotModalClose" class="icon-close" type="button">✕</button>
+        </div>
+        <div class="modal-body" id="slotModalBody"></div>
+        <div class="modal-footer">
+          <button id="slotModalCancel" class="pill-btn" type="button" data-i18n="cancel">Batal</button>
+          <button id="slotModalSave" class="pill-btn primary" type="button" data-i18n="save">Simpan</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick 3-Step Onboarding Modal -->
+    <div id="onboardModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card glass onboard-card">
+        <div class="modal-header">
+          <h3 data-i18n="onboardTitle">Selamat Datang ke Concert Stage 3D</h3>
+          <button id="onboardCloseBtn" class="icon-close" type="button">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="onboard-step" data-i18n="onboard1">1. Seret skrin untuk gerak kamera · Cubit 2 jari untuk zoom.</div>
+          <div class="onboard-step" data-i18n="onboard2">2. Tekan anak panah kanan (←) untuk Konsol FOH &amp; (^) untuk Timeline.</div>
+          <div class="onboard-step" data-i18n="onboard3">3. Tekan butang 'Watch' di atas untuk mod tonton bersih skrin penuh.</div>
+        </div>
+        <div class="modal-footer">
+          <button id="onboardDoneBtn" class="pill-btn primary" type="button" data-i18n="onboardDone">Faham, Mula!</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Artist Direct-Control Virtual Joystick Overlay -->
+    <div id="artistJoyOverlay" class="artist-joy hidden" aria-label="Artist Manual Control">
+      <div class="dpad">
+        <button data-ajoy="up" type="button">▲</button>
+        <div class="dpad-mid">
+          <button data-ajoy="left" type="button">◀</button>
+          <button data-ajoy="stop" type="button">🎤</button>
+          <button data-ajoy="right" type="button">▶</button>
+        </div>
+        <button data-ajoy="down" type="button">▼</button>
+      </div>
+    </div>
+
+    <!-- Backstage 2D Studio Modal (Wardrobe, Shop, Training, Soundcheck & Roster) -->
+    <div id="backstageModal" class="bs-modal hidden" role="dialog" aria-modal="true" aria-label="Backstage 2D Studio">
+      <div class="bs-shell glass">
+        <header class="bs-header">
+          <div class="bs-brand">
+            <strong>🎭 BACKSTAGE 2D</strong>
+            <span id="bsCoinsVal" class="bs-coin">🪙 1500</span>
+            <span id="bsStarsVal" class="bs-star">⭐ 12</span>
+          </div>
+          <div class="bs-header-actions">
+            <button id="bsLaunchBtn" class="pill-btn primary" type="button">🚀 Live Konsert</button>
+            <button id="bsCloseBtn" class="icon-close" type="button">✕</button>
+          </div>
+        </header>
+        <nav id="bsTabs" class="bs-tabs">
+          <button class="tab-btn active" data-bstab="wardrobe" type="button">👗 Persalinan</button>
+          <button class="tab-btn" data-bstab="shop" type="button">🛍 Shop</button>
+          <button class="tab-btn" data-bstab="training" type="button">🎤 Training</button>
+          <button class="tab-btn" data-bstab="soundcheck" type="button">🔧 Uji Stage</button>
+          <button class="tab-btn" data-bstab="roster" type="button">👥 Kumpulan</button>
+        </nav>
+        <div class="bs-body">
+          <div class="bs-preview-col">
+            <div class="hollywood-frame">
+              <canvas id="bsPreviewCanvas" width="320" height="320"></canvas>
+              <span class="bs-drag-hint">Seret 360°</span>
+            </div>
+          </div>
+          <div class="bs-content-col" id="bsContent"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Loading Curtain -->
+    <div id="bootScreen" class="boot-screen">
+      <div class="boot-logo">
+        <span class="boot-beams"></span>
+        <h1>CONCERT STAGE 3D</h1>
+        <p id="bootStatus">Memulakan enjin stadium...</p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
