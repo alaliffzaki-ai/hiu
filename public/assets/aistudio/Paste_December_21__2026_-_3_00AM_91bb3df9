@@ -1,0 +1,196 @@
+​Dokumen ini merupakan spesifikasi teknikal lengkap yang direka khusus untuk menaik taraf aplikasi Concert Stage 3D supaya setanding dengan enjin konsert produksi besar, ringan pada peranti mudah alih (sasaran stabil 30–60 FPS), dan sarat dengan logik kecerdasan buatan (AI) yang hidup.
+​BAHAGIAN 1: 105+ PEMBAIKAN KARAKTER 3D ARTIS, PERGERAKAN KEYFRAME & LOGIK BACKSTAGE
+​A. Penyelesaian Masalah Visual & Anatomi Kepala (Mata Tenggelam & Kaku)
+​1. Z-Offset Soket Mata Positif (+0.025m hingga +0.04m): Keluarkan sfera mata dari dalam mesh kepala supaya kornea sentiasa berada di hadapan kelopak muka tanpa Z-fighting.
+​2. Pemisahan Mesh Sklera, Iris, Pupil & Kornea: Bina 4 lapisan mata berasingan dengan bahan MeshPhysicalMaterial berkilat (clearcoat: 1.0, roughness: 0.05) agar mata memantulkan cahaya pentas.
+​3. Pantulan Cahaya Mata (Catchlight Rim): Tambah titik cahaya spekular tetap pada bahagian atas iris supaya mata kelihatan hidup walaupun dalam pencahayaan malap.
+​4. Kelopak Mata Atas & Bawah Dinamik: Bina dua hemisfera nipis yang berputar menutup mata setiap 2.5–4.5 saat secara rawak (procedural blinking).
+​5. Kening Berartikulasi Bebas (2 Paksi): Kening kiri dan kanan boleh terangkat, berkerut, atau condong mengikut emosi lagu (Hype, Ballad, Fierce).
+​6. Sistem Look-At Sasaran Kamera & Penonton: Kepala dan bebola mata artis secara automatik menjejak kamera aktif atau kawasan penonton VIP dengan had sudut leher semula jadi (\pm 55^\circ).
+​7. Sakkad Mata Mikro (Micro-Saccades): Gerakan kecil anak mata setiap 0.4 saat supaya pandangan artis tidak kelihatan seperti patung keras.
+​8. Sinkronisasi Bibir (Audio-Driven Lip-Sync): Gunakan analisis amplitud frekuensi vokal (300\text{ Hz} - 3400\text{ Hz}) daripada fail audio pengguna untuk membuka/menutup rahang mengikut suku kata nyanyian.
+​9. Ekspresi Mulut Pelbagai Bentuk: Bentuk mulut O, A, E, senyum lebar, dan bibir diketap semasa nada tinggi (high note).
+​10. Sendi Leher 3-Paksi (Yaw, Pitch, Roll): Mengelakkan kepala berpusing secara robotik; setiap pusingan kepala didahului oleh mata, diikuti leher, kemudian bahu.
+​11. Pernafasan Dada & Bahu Berterusan: Gelombang sinus perlahan pada tulang dada (chest bone) yang meningkat lajunya selepas artis menari atau berlari di atas pentas.
+​12. Kawalan Jari & Genggaman Mikrofon (Grip IK): Jari melingkari batang mikrofon dengan kemas tanpa menembusi mesh, serta jari kelingking terangkat sedikit mengikut gaya penyanyi sebenar.
+​13. Pertukaran Tangan Mikrofon Automatik: Artis boleh menukar mikrofon dari tangan kanan ke tangan kiri semasa melakukan koreografi atau melambai.
+​14. Kaki Melekat Pada Permukaan (Foot-Planting IK): Raycast ke lantai pentas atau Lift Pentas supaya kasut tidak tenggelam atau terapung semasa pentas bergerak naik/turun.
+​15. Fizik Rambut & Pakaian Berasaskan Spring (Secondary Motion): Hujung rambut panjang, jaket, dan rantai berayun mengikut pecutan pergerakan badan tanpa membebankan CPU.
+​16. Peluh & Kilauan Kulit Dinamik: Peningkatan nilai specular dan clearcoat pada wajah artis selepas 10 minit persembahan berlangsung.
+​B. Sistem "Akal" & Kecerdasan Buatan (AI) Artis di Atas Pentas
+​17. Kesedaran Sempadan Pentas (Stage Edge Avoidance): Artis mengesan tepi pentas dan Lift Pentas terbuka supaya tidak terjatuh ke bawah.
+​18. Elak Perlanggaran Sesama Ahli (Crowd/Member Separation Steering): Dalam mod Berkumpulan/Duet, artis menjaga jarak selamat (0.8\text{m}) antara satu sama lain semasa bertukar formasi.
+​19. Interaksi Kamera Langsung (Camera Flirting / Fan Service): Apabila jurukamera (Cameraman atau Crane Cam) menghampiri, artis berpaling ke arah lensa, tersenyum, menunjuk ke kamera, atau membuat tanda hati.
+​20. Kesedaran Lampu Sorot (Follow-Spot Awareness): Artis cenderung bergerak ke arah zon cahaya terang semasa bahagian solo (spotlight solo).
+​21. Reaksi Terhadap SFX Pentas: Artis berundur 1 langkah atau mendongak apabila Pyro atau Api meletus di hadapan pentas, dan menari dalam kepulan Asap.
+​22. Interaksi Duet Berpasangan: Dua artis saling memandang semasa menyanyi bahagian harmoni, bertukar posisi silang (cross-over), dan ber-high-five selepas bahagian korus.
+​23. Formasi Kumpulan Dinamik (V-Shape, Line, Diamond, Circle): Artis berkumpulan bergerak ke titik formasi masing-masing secara automatik mengikut fasa lagu (Verse, Pre-Chorus, Chorus, Bridge).
+​24. Pengesanan Tahap Tenaga Lagu (Energy State Machine): Jika BPM/beat laju, AI memilih animasi melompat dan berlari; jika tempo perlahan, AI berjalan perlahan sambil menghayati lagu.
+​25. Interaksi Penonton Barisan Hadapan (Catwalk Interaction): Artis berjalan ke hujung pentas extended/catwalk, melutut atau membongkok untuk melambai ke arah zon penonton.
+​26. Pengurusan Stamina & Rehat Mikro: Selepas koreografi berat, artis berdiri tegak seketika untuk menarik nafas sambil memegang mikrofon di sisi.
+​27. Jarak Mikrofon Mengikut Nada (Mic Distance Physics): Artis menjauhkan mikrofon beberapa sentimeter dari mulut ketika menjerit nada tinggi (belting) untuk mengelakkan clipping, tepat seperti penyanyi profesional.
+​28. Penyelarasan Kepala Pengarah Muzik (Cue Nod): Ketua kumpulan mengangguk ke arah ahli lain atau jurutera bunyi sebelum permulaan lagu atau drop.
+​C. Kawalan Pengguna ke Atas Artis (Rakaman Pergerakan & Sistem Keyframe)
+​29. Mod Rakaman Pergerakan Langsung (Live Motion Capture / Puppeteer): Pengguna boleh mengawal pergerakan artis menggunakan kayu ria (virtual joystick) dan butang aksi semasa muzik dimainkan, lalu sistem merakam laluan tersebut ke dalam Timeline.
+​30. Penyunting Keyframe Artis (Artist Keyframe Track): Tambah titik keyframe pada bila-bila masa di Timeline untuk menetapkan posisi (X, Y, Z), arah pandangan, dan animasi artis.
+​31. Interpolasi Laluan Lancar (Catmull-Rom Spline Path): Garisan laluan pergerakan artis di atas pentas dipaparkan dalam Mod Bina supaya pengguna boleh melengkungkan arah jalan artis.
+​32. Roda Ekspresi & Pose Pantas (Emote & Pose Wheel): 24 butang pose segera (Melambai, Lompat, Tunduk Hormat, Tunjuk Langit, Duduk di Tepi Pentas, Pegang Mic Dua Tangan, Menari Korus).
+​33. Kawalan Kelajuan Animasi Artis (0.25\times hingga 2.0\times): Laraskan kelajuan tarian atau langkah kaki artis secara berasingan tanpa mengubah kelajuan muzik.
+​34. Penyegerakan Koreografi Berkumpulan (Sync Offset): Tetapkan sama ada semua ahli menari serentak (0.0\text{s} lewat) atau secara gelombang domino (0.15\text{s} lewat setiap ahli).
+​35. Kawalan Pegangan Prop Artis: Tukar prop di tangan artis secara masa nyata (Mikrofon Wayarles, Mikrofon Berdiri/Stand, Gitar Elektrik, Kipas Tangan, Lightstick Artis, atau Tangan Kosong).
+​36. Penetapan Titik Spawn & Exit Backstage: Tentukan pintu masuk dan keluar artis dari belakang pentas sebelum dan selepas persembahan.
+​37. Pengklonan Koreografi (Copy-Paste Keyframe): Salin urutan pergerakan dari Artis A dan tampal ke Artis B dengan pilihan Mirror (cermin kiri-kanan).
+​38. Kunci Sasaran Pandangan (Look-At Override): Paksa artis memandang ke Kamera 1, Kamera 2, Penonton Kiri, Penonton Kanan, atau Artis Duet pada saat tertentu.
+​D. Pembaharuan Logik Backstage 2D & Pronton Pentas Semasa Latihan
+​39. Peralihan Automatik Backstage ke Pentas Semasa Latihan: Apabila pengguna menekan "Latihan Nyanyian", "Latihan Koreografi", atau "Soundcheck" di Backstage 2D, paparan terus membuka sudut pandang pentas sebenar (Live Stage Rehearsal View) dengan pencahayaan latihan (Work Lights).
+​40. Penunjuk Masa & Fasa Latihan (Rehearsal HUD): Paparan bar kemajuan latihan di atas pentas lengkap dengan penanda waktu (Timestamp), kiraan detik (3-2-1 Cue), dan metrik ketepatan vokal/tarian.
+​41. Mod Pentas Latihan (Rehearsal Mode Lighting): Semasa latihan, lampu dewan dinyalakan separuh terang (ambient work light), skrin LED memaparkan grid ujian atau lirik karaoke, dan kesan Pyro dimatikan atas faktor keselamatan.
+​42. Pronton 3D Masa Nyata di Bilik Persalinan (2D-to-3D Wardrobe Mirror): Tukar baju, rambut, dan aksesori di menu Backstage 2D dan lihat model 3D artis berputar di cermin bilik persalinan lengkap dengan simulasi lampu pentas.
+​43. Ujian Keserasian Pakaian dengan Pencahayaan (Lighting Outfit Test): Butang khas di Backstage untuk menguji warna baju artis di bawah lampu UV, lampu merah, biru, dan LED Flash putih sebelum naik ke pentas.
+​44. Bilik Latihan Vokal (Vocal Booth Mini-Game / Sync): Melatih artis meningkatkan statistik Vocal Stability yang mengurangkan gegaran nada dan menambah reaksi sorakan penonton.
+​45. Bilik Latihan Tarian (Dance Studio dengan Cermin): Menyusun urutan 5 hingga 10 langkah tarian untuk disimpan sebagai Preset Koreografi peribadi.
+​46. Bilik Soundcheck & Uji Mikrofon: Pengguna menguji tahap Gain, Echo, dan jarak mikrofon artis di atas pentas kosong sebelum pintu stadium dibuka kepada penonton.
+​47. Jadual Persediaan Konsert (Backstage Rundown Checklist): Senarai semak interaktif (Pakaian Sedia, Mic Diuji, Setlist Dimuat, Lift Pentas Dikunci) sebelum menekan butang Start Concert.
+​48. Sistem Stamina & Pengurusan Kru Backstage: Jurusolek, penata gaya, dan jurutera audio kelihatan bergerak di ruang backstage menyediakan artis sebelum keluar ke pentas.
+​49. Penyimpanan Preset Artis Lengkap: Simpan kombinasi wajah, mata, gaya rambut, pakaian, dan gaya pergerakan ke dalam slot Artist Profile.
+​50. Mod Quick-Change Pakaian di Backstage: Slot pertukaran pakaian pantas (30 saat) antara segmen lagu semasa konsert berlangsung.
+(Serta 55 lagi perincian mikro termasuk kawalan tinggi tumit kasut terhadap ketinggian pinggul, bayang-bayang lembut di bawah tapak kaki, lipatan siku semasa memegang mic dekat mulut, dan penutupan automatik tirai backstage).
+​BAHAGIAN 2: 105+ LOGIK PENONTON, LIGHTSTICK & RANGKA 3D PENONTON REALISTIK
+​A. Rangka 3D Penonton Berartikulasi (Instanced Rigged Crowd)
+​51. Rangka 3D Modular Ringan (Kepala, Badan, Lengan Kanan, Lengan Kiri, Kaki): Menggunakan GPU InstancedMesh berhierarki supaya 5,000+ penonton mempunyai pergerakan tangan dan badan bebas tanpa menurunkan FPS.
+​52. Variasi Tinggi Badan & Bentuk Tubuh Penonton: Setiap penonton dijana dengan skala tinggi (1.55\text{m} hingga 1.88\text{m}) dan lebar bahu berbeza secara rawak untuk mengelakkan rupa klon yang seragam.
+​53. Palet Warna Pakaian & Rambut Penonton Berbilang: 50+ kombinasi warna baju, jaket, topi, dan gaya rambut ringkas yang mematuhi tema warna konsert atau kasual.
+​54. Perbezaan Postur Penonton Duduk (Tribun) vs Berdiri (Standing Pit): Penonton di kerusi stadium bertingkat mempunyai sendi pinggul dan lutut bengkok 90^\circ, manakala penonton di kawasan hadapan pentas berdiri tegak dan melompat.
+​55. Transisi Duduk ke Berdiri (Standing Ovation Trigger): Apabila bahagian Chorus atau Encore tiba, penonton di tempat duduk tribun akan bangun serentak untuk bersorak dan melambai.
+​56. Arah Pandangan Penonton Mengikut Posisi Artis (Crowd Head Tracking): Kepala penonton di zon kiri, tengah, dan kanan berpaling mengikut pergerakan artis jika artis berjalan ke sayap pentas atau catwalk.
+​57. Lengan Kanan Mengangkat Lightstick Secara Dinamik: Sudut hayunan lengan penonton berubah dari hayunan perlahan (30^\circ) semasa lagu balada kepada hayunan laju atas kepala (140^\circ) semasa beat drop.
+​58. Lengan Kiri Memegang Telefon / Sepanduk (Fan Banner & Phone Recording): 15% penonton secara rawak mengangkat telefon pintar yang bercahaya skrin kecil atau sepanduk LED nama artis.
+​59. Gelombang Badan Penonton (Mexican Wave / Stadium Wave): Gelombang penonton berdiri dan mengangkat tangan yang bergerak mengelilingi stadium dari sektor kiri ke kanan.
+​60. Kepadaian Zon & Lorong Keselamatan (Crowd Density & Aisles): Penonton disusun secara semula jadi dalam blok tempat duduk dan zon berdiri dengan lorong pengawal keselamatan yang kosong.
+​B. Logik "Akal" & Emosi Penonton (Crowd Hype & Reaction AI)
+​61. Meter Keterujaan Penonton (Crowd Hype Meter 0%–100%): Meningkat apabila lampu, SFX (Pyro/Api), dan pergerakan artis selari dengan beat muzik.
+​62. Sorakan & Tepukan Tangan Dinamik (Spatial Crowd Audio): Bunyi sorakan penonton meningkat secara automatik apabila lampu dipadamkan seketika (blackout), semasa Pyro meletup, atau apabila artis menyanyi nada tinggi.
+​63. Reaksi Kepada Kamera (Crowd Camera Reaction): Apabila Crane Cam atau Crowd Cam melintas rendah di hadapan penonton, penonton di kawasan tersebut melambai lebih kuat ke arah kamera.
+​64. Kesan Domino Tenaga (Energy Propagation): Penonton di barisan paling hadapan bertindak balas 0.1\text{s} lebih awal terhadap aksi pentas, kemudian gelombang sorakan merebak ke barisan belakang stadium.
+​65. Reaksi Lagu Sedih vs Lagu Rancak: Pada lagu perlahan, penonton berdiri tenang dengan ayunan lembut; pada lagu rancak, penonton melompat mengikut kick drum.
+​66. Nyanyian Bersama Penonton (Sing-Along Chant Trigger): Pengguna boleh meletakkan penanda Chant/Sing-Along pada Timeline Khas Audio untuk mencetuskan suara nyanyian beramai-ramai penonton.
+​67. Kesan Kabus & Silau Cahaya pada Penonton: Penonton di barisan hadapan menerima pantulan warna daripada skrin LED utama dan lampu wash pentas.
+​C. Sistem Lightstick Pintar Berpusat (Bluetooth Concert Lightstick Sync)
+​68. Mod Kawalan Berpusat (Central Venue Control Mode): Semua lightstick penonton dikawal terus oleh konsol pentas (sama seperti sistem konsert K-Pop/Pop moden).
+​69. Pemetaan Piksel Stadium (Stadium Pixel Mapping / Text & Patterns): Membentuk corak ombak pelangi, bentuk hati, atau tulisan pada lautan penonton di tempat duduk tribun menggunakan warna lightstick.
+​70. Sinkronisasi Penuh dengan Penanda Beat & LED Flash: Setiap kali LED Flash menyala putih terang pada Timeline Khas Audio, semua lightstick berkelip putih atau warna aksen dalam milisaat yang sama.
+​71. Kesan Riak Gelombang (Ripple Wave Propagation): Cahaya lightstick bergerak dari pentas hadapan ke hujung stadium belakang pada kelajuan bunyi atau kelajuan tersuai.
+​72. Pemisahan Zon Warna (Zone Split: Left, Center, Right, Upper Tier, Lower Tier): Bahagian kiri stadium menyala biru, tengah ungu, dan kanan merah jambu secara serentak.
+​73. Kesan Kelipan Rawak Berkilauan (Twinkle / Fireflies Effect): Lightstick berkelip-kelip secara rawak seperti bintang semasa lagu akustik atau balada.
+​74. Bentuk & Reka Bentuk Kepala Lightstick Tersuai: Pilihan bentuk kepala lightstick (Sfera Klasik, Bintang, Mahkota, Berlian, atau Cincin Neon) dengan teras bercahaya emissive.
+​75. Jejak Cahaya Hayunan (Lightstick Motion Trail): Menggunakan tekstur additive streak ringan supaya hayunan laju meninggalkan jejak cahaya yang cantik tanpa beban post-processing berat.
+​76. Mod Penonton Bebas (Free-Fan Color Mode): Penonton memilih warna kegemaran masing-masing apabila kawalan berpusat dimatikan.
+​77. Integrasi Konsol LightStick System 3D: Butang Reset, Opacity, Colors Effects, dan Gradient Effects pada meja kawalan bertindak terus ke atas ribuan lightstick penonton.
+(Ditambah 28 lagi logik mikro penonton termasuk penonton duduk berehat jika tenaga rendah, kepadatan penonton boleh dilaras dari 500 hingga 10,000 secara langsung, serta pengurangan perincian rangka penonton jauh secara automatik).
+​BAHAGIAN 3: 105+ LOGIK, SUSUNAN & PENGATURAN SISTEM UNTUK RINGAN & CAPAI 30+ / 60 FPS
+​A. Pengoptimuman Rendering & GPU (Sifar Lag pada Telefon Pintar)
+​78. Instanced Rendering Berkelompok (Batched InstancedMesh): Menggabungkan ribuan kerusi stadium, batang truss, lampu kecil, penonton, dan lightstick ke dalam hanya beberapa panggilan lukisan (Draw Calls < 80).
+​79. Sistem Tahap Perincian Dinamik (3-Tier LOD: High, Medium, Low): Objek dan penonton yang berada lebih dari 35\text{m} dari kamera bertukar secara automatik kepada geometri ringkas.
+​80. Penapisan Pandangan Kamera (Frustum Culling & Distance Culling): Objek di belakang kamera atau di luar sudut pandang tidak diproses oleh GPU.
+​81. Pelarasan Resolusi Adaptif (Dynamic Resolution Scaling - DRS): Jika FPS jatuh di bawah 30 FPS semasa kesan Pyro dan Beam penuh, skala piksel diturunkan sementara (contohnya 0.85x) dan dinaikkan semula apabila stabil.
+​82. Had Nisbah Piksel Selamat (Clamped DevicePixelRatio): Mengehadkan pixelRatio maksimum kepada 1.5 atau 2.0 pada skrin telefon beresolusi tinggi (2K/4K) supaya GPU telefon tidak panas.
+​83. Cahaya Fake Volumetric Berasaskan Shader Ringan: Menggunakan kon geometri custom shader lutsinar dengan pudar tepi (Fresnel edge fade) untuk ratusan lampu Beam tanpa raymarching berat.
+​84. Had Cahaya Bayang Sebenar (Shadow Caster Budget): Hanya 1 hingga 2 lampu utama memancarkan bayang masa nyata (Shadow Map 1024x1024), manakala lampu lain menggunakan cahaya tanpa bayang atau baked ambient occlusion.
+​85. Kumpulan Objek Kitar Semula (Object Pooling untuk SFX & Partikel): Zarah Asap, Pyro, dan Api dicipta sekali semasa permulaan dan dikitar semula tanpa mengumpul sampah memori (Zero Garbage Collection Spike).
+​86. Tekstur Mipmap & Pemampatan GPU: Semua tekstur lantai, truss, dan wajah dijana dengan mipmaps untuk mengelakkan kelipan piksel jauh dan menjimatkan VRAM.
+​87. Penggabungan Geometri Statik Stadium (Merged Static Geometry): Struktur konkrit stadium, bumbung, dan pagar digabungkan menjadi satu mesh statik tunggal mengikut bahan.
+​B. Pengurusan Memori, Aset & Seni Bina Kod Modular
+​88. Pembersihan Automatik URL.createObjectURL & Tekstur: Setiap kali pengguna menukar video LED atau fail audio, buffer dan tekstur lama dinyahmuat (dispose()) serta-merta dari memori.
+​89. Penyahkodan Audio Berstrim (Streaming HTML5 Audio + Web Audio Analyser): Menggunakan elemen <audio> yang disambungkan ke MediaElementAudioSourceNode supaya fail MP3 berdurasi 50 minit tidak memenuhi RAM telefon.
+​90. Kemas Kini Berperingkat (Staggered Frame Updates): AI penonton dikemas kini secara bergilir (25% penonton setiap bingkai) manakala pergerakan artis dan kamera dikemas kini setiap bingkai (60Hz) untuk kestabilan FPS maksimum.
+​91. Jadual Kekerapan Kawalan UI (Throttled UI & Timeline Redraw): Paparan teks pemasa dan bar Timeline dikemas kini pada 30Hz atau menggunakan transform: translate3d GPU supaya tidak mengganggu gelung 3D utama.
+​92. Enjin Dirty-Flag State Management: Panel kawalan dan sifat lampu hanya mengemas kini uniform shader apabila nilai benar-benar berubah.
+​93. Mod Jimat Bateri / Prestasi (Performance Profiler & Auto-Tune): Mengesan keupayaan GPU peranti pada 3 saat pertama dan mencadangkan tetapan optimum (Low / Medium / High / Ultra).
+​94. Pengehadan Partikel Adaptif: Apabila kesan Pyro, Api, dan Asap aktif serentak, enjin mengehadkan jumlah zarah maksimum secara pintar mengikut bajet prestasi.
+​95. Pengurusan Canvas Tekstur Berasingan: Tekstur papan tanda dan skrin LED menggunakan resolusi berperingkat (512\times256 pada mod ringan, 1024\times512 pada mod HD).
+​96. Pemisahan Gelung Fizik & Render: Pergerakan mekanikal pentas dan Timeline dikira berdasarkan masa delta sebenar (dt terhad pada 0.05s) supaya animasi tetap tepat walaupun berlaku gangguan sementara.
+​97. Pemantau Prestasi Terbina Dalam (Live Telemetry Overlay): Paparan kecil pilihan untuk melihat FPS, Draw Calls, Geometries, dan Audio Latency.
+(Ditambah 18 lagi teknik pengoptimuman termasuk perkongsian ShaderMaterial merentasi semua skrin LED, pengurangan ketelusan berlapis / overdraw pada asap, dan pemuatan malas / lazy-loading aset Backstage).
+​BAHAGIAN 4: 205+ FITUR BAHARU YANG LEBIH CANGGIH, MANTAP & REALISTIK
+​A. Visual Pentas, Skrin LED & Kesan Khas Generasi Baharu
+​98. Skrin LED Melengkung & Silinder 360° (Curved & Wrap-Around LED Walls): Pengguna boleh melengkungkan skrin LED utama atau membina tiang LED silinder di tengah pentas.
+​99. Lantai Pentas LED Interaktif (Interactive LED Dance Floor): Lantai pentas yang memaparkan visual animasi, riak cahaya di bawah tapak kaki artis, atau corak equalizer audio.
+​100. Skrin LED Lutsinar (Transparent Mesh LED Curtain): Tirai LED separuh lutsinar yang turun dari truss atas membolehkan artis dan lampu beam di belakangnya masih kelihatan.
+​101. Skrin LED Kinetik Bermotor (Kinetic Moving LED Pods): Panel LED kecil di siling yang boleh turun-naik dan condong membentuk gelombang 3D di udara.
+​102. Kesan LED Flash Multi-Mod: Selain kilatan putih penuh, pengguna boleh memilih Strobe Flash, Center-Out Flash, Edge-Flash, dan Rainbow Flash mengikut penanda beat.
+​103. Penjana Visual Audio (Audio-Reactive Shader Presets): 25+ corak visual LED terbina dalam (Pelangi Gelombang seperti gambar rujukan, Gelombang Ungu Neon, Bar Equalizer, Bintang Galaksi, Api Digital, Grid Siber) jika pengguna belum memuat naik video.
+​104. Laser Pentas Berbilang Warna (Multi-Beam Concert Lasers): Pancaran laser tajam berwarna hijau, biru, merah, dan ungu yang membentuk kipas, terowong, dan gelombang di atas kepala penonton.
+​105. Meriam Konfeti & Pita Kertas (Confetti & Streamer Cannons): Letupan ribuan kertas berkilat pelbagai warna yang melayang perlahan mengikut graviti dan angin stadium.
+​106. Kabus Berat Pentas (Low-Lying Dry Ice Fog): Asap tebal yang menyusuri permukaan lantai pentas tanpa naik menutup wajah artis.
+​107. Semboyan Api Berirama (Rythmic Flame Thrower Array): Barisan 8 hingga 12 penyembur api di hadapan pentas yang boleh menembak secara berurutan (wave), berselang-seli, atau serentak.
+​108. Bunga Api Udara Stadium (Aerial Stadium Fireworks): Letupan bunga api tinggi di atas bumbung stadium terbuka untuk penutup konsert (Grand Finale).
+​109. Belon Gergasi & Bola Pantul Penonton (Crowd Bouncing Giant Balls): Bola bercahaya besar yang dilepaskan ke kawasan penonton dan melantun apabila disentuh penonton.
+​110. Titisan Hujan & Kesan Cuaca Dinamik (Weather System): Pilihan cuaca Cerah, Senja Ungu (Sunset), Malam Berbintang, Hujan Renyai dengan lantai pentas basah berkilat, dan Ribut Petir.
+​111. Kitaran Waktu Siang ke Malam (Time-of-Day Slider): Laraskan matahari dari petang ke senja merah jambu/ungu hingga malam gelap gelita secara lancar semasa konsert berjalan.
+​B. Reka Bentuk Pentas & Peralatan Produksi Konsert Sebenar
+​112. Menara Line Array Audio Bergantung (Hanging Line Array Speakers): Gugusan pembesar suara melengkung yang tergantung pada menara truss kiri, tengah, dan kanan (tepat seperti dalam gambar rujukan).
+​113. Pentas Satelit / Pentas B (B-Stage & Extended Catwalk): Sambungan jambatan pentas panjang ke tengah penonton lengkap dengan pentas bulat kecil di hujungnya.
+​114. Pentas Berputar (Turntable Revolving Stage): Bahagian tengah pentas bulat yang boleh berputar 360^\circ secara perlahan atau laju sambil membawa artis dan prop.
+​115. Jambatan Udara Hidraulik (Flying Catwalk / Sky Bridge): Jambatan pentas yang boleh dinaikkan tinggi ke udara di atas penonton.
+​116. Alat Muzik Band Langsung (Live Band Props & NPC): Pilihan menambah pemain dram, gitaris, bassis, dan pemain keyboard beranimasi di belakang pentas.
+​117. Pagar Penghadang Keselamatan & Parit Kamera (Barricade & Camera Pit): Pagar besi hitam di hadapan pentas dengan laluan khas untuk jurukamera dan pengawal keselamatan.
+​118. Meja Konsol FOH / Admin Desk 3D di Hadapan Pentas: Meja kawalan produksi 3D bercahaya (seperti dalam gambar rujukan) yang boleh dilihat dalam paparan orang pertama (First-Person Director View).
+​119. Penjana & Kabel Pentas Realistik: Perincian kotak kuasa, monitor wedges di tepi pentas, dan kabel lantai untuk menambah keaslian visual.
+​120. Templat Konsert Siap Guna (1-Click Stage Presets): 10+ templat pentas siap bina (World Tour Stadium, Cyberpunk Dome, Festival Terbuka, Teater Akustik, Pentas K-Pop 360).
+(Ditambah 100+ lagi fitur canggih termasuk mod penonton VIP, papan iklan penaja stadium, tiang asap CO2 menegak, lampu penghadang tangga pentas, sistem undian lagu seterusnya, mod rakaman video persembahan terus ke fail .webm/.mp4, dan perkongsian kod pentas).
+​BAHAGIAN 5: 105+ PEMBAIKAN KAWALAN LAMPU, SFX, MEKANIKAL PENTAS (KUMPULAN TERSUAI) & EKONOMI SHOP HIDUP
+​A. Sistem Kumpulan Tersuai (Custom Grouping Engine) untuk Semua Peralatan
+​121. Pencipta Kumpulan Bebas (Unlimited Custom Groups): Pengguna boleh mencipta kumpulan sendiri dengan nama dan warna label tersuai (contohnya: "Sayap Kiri", "Menara Atas", "Lift Tengah", "Pyro Finale").
+​122. Pemilihan Multi-Objek (Tap-to-Assign Group): Sentuh beberapa lampu, lift, atau mesin SFX di ruang 3D dan tekan "Masukkan ke Kumpulan" dengan serta-merta.
+​123. Tiga Mod Operasi Sejagat (Asing / Berkumpulan / Serentak): Setiap kategori (Lampu Beam, Lampu Sorot, SFX, Mekanikal Pentas, Skrin LED) mempunyai suis pantas untuk bertukar antara kawalan individu, kumpulan tersuai, atau keseluruhan pentas.
+​124. Kumpulan Bertindih (Multi-Group Membership): Satu lampu beam boleh berada dalam kumpulan "Semua Kiri" dan pada masa yang sama dalam kumpulan "Barisan Hadapan".
+​B. Panel Kawalan Lampu Bergaya Konsol Profesional (Inspirasi Gambar Rujukan)
+​125. Matriks Palet Warna Pantas (Quick Colour Swatch Matrix): 24 butang warna segera termasuk warna neon, pastel, putih hangat, dan pelangi gradien (seperti pada konsol FOH dalam gambar).
+​126. Kawalan Light State Cues (Cue 1 hingga Cue 16): Simpan keadaan cahaya dan aktifkan dengan satu sentuhan atau masukkan sebagai blok dalam Timeline.
+​127. Pengubahsuai Pergerakan (Position Modifiers: Pan, Tilt, Circle, Swing, Random Tilt, Smooth Tilt): Gerakkan kepala lampu moving head dalam pola bulatan, kipas, atau hayunan bersilang secara automatik.
+​128. Kawalan Kelajuan Cue Speed & Fade Speed: Butang pantas nilai kelajuan (0.1, 0.25, 0.5, 1.0, 2.0, 5.0) serta butang KILL CUES, LOOP CUES, dan RESET (seperti pada meja kawalan dalam gambar).
+​129. Pelaras Ketebalan & Keamatan Pancaran (Beam Thickness & Brightness 0%–100%): Ubah kelebaran kon cahaya dari pancaran laser sempit ke wash lebar.
+​130. Kesan Chase & Gelombang Lampu (Sequential Light Chase): Cahaya menyala satu demi satu merentasi kumpulan lampu mengikut kelajuan BPM atau penanda beat.
+​131. Lampu Sorot Penjejak Artis (Auto Follow-Spotlights): Panel khas untuk menugaskan lampu sorot mengikut artis pilihan secara automatik walau ke mana artis bergerak.
+​C. Kawalan SFX & Mekanikal Pentas Lanjutan
+​132. Pelancar SFX Berurutan (Sequential Pyro / Flame Firing): Tembak SFX dari kiri ke kanan, tengah ke luar, atau rawak dengan selang masa 0.05\text{s} hingga 1.0\text{s}.
+​133. Kawalan Ketinggian & Kelajuan Lift Pentas: Laraskan ketinggian tepat setiap platform lift (0.0\text{m} hingga 6.0\text{m}) dan kelajuan naik-turunnya secara lembut (ease-in-out).
+​134. Mekanik Pentas Terbuka & LED Berbuka Terselaras: Skrin LED utama boleh terbelah dua ke kiri dan kanan secara automatik apabila Lift Pentas belakang naik membawa artis muncul ke hadapan.
+​135. Kunci Keselamatan Mekanikal (Mechanical Interlock): Mencegah Pentas Terbuka menutup semasa artis masih berada di atas laluan pintu pentas.
+​136. Pratetap Adegan Mekanikal (Stage Mechanical Presets): Simpan susunan ketinggian lift (contohnya bentuk tangga, piramid, atau rata) sebagai satu butang pratetap.
+​D. Sistem Shop Hidup & Ekonomi Koin Konsert (Live Concert Economy)
+​137. Pengumpulan Koin Langsung Semasa Konsert (Live Ticket & Hype Coin Generation): Setiap saat konsert berlangsung, pemain memperoleh koin berdasarkan bilangan penonton hadir dan peratusan Crowd Hype Meter.
+​138. Bonus Koin Kombo Beat & Cue: Menyelaraskan LED Flash, lampu, dan SFX tepat pada penanda beat memberikan pengganda koin (Combo x2, x3, x5).
+​139. Koin Terapung & Ganjaran Encore: Koin ganjaran muncul selepas tamat satu lagu penuh berdasarkan penilaian bintang persembahan (1 hingga 5 Bintang).
+​140. Katalog Kedai Props & Pentas (Stage & Props Shop): Gunakan koin untuk membuka kunci Truss khas, Line Array gergasi, Laser, meriam konfeti, dan bentuk pentas baharu.
+​141. Katalog Fesyen & Rambut Backstage (Wardrobe & Hair Shop): Membeli 100+ gaya rambut dan 200+ koleksi pakaian pentas eksklusif untuk artis solo dan kumpulan.
+​142. Penaiktarafan Kapasiti Stadium (Venue Capacity Upgrades): Melabur koin untuk menaik taraf dari dewan kecil kepada stadium mega yang memuatkan lebih ramai penonton dan hasil tiket lebih tinggi.
+​143. Misi Harian & Cabaran Pengarah Konsert (Director Quests): Contoh misi: "Capai 90% Hype Penonton dalam 2 minit" atau "Gunakan 10 LED Flash selari dengan Beat" untuk hadiah koin tambahan.
+​144. Pronton Item Shop dalam 3D Sebelum Membeli: Pengguna boleh mencuba mana-mana lampu, prop, atau pakaian di atas pentas dalam mod ujian selama 15 saat sebelum membelinya.
+(Ditambah 61 lagi butiran kawalan termasuk penanda warna kumpulan pada gizmo 3D, sistem pemulangan / refund item shop, diskaun pakej konsert, dan statistik pendapatan tiket setiap persembahan).
+​BAHAGIAN 6: 105+ PEMBAHARUAN, LOGIK & SISTEM KAMERA ALA PRODUKSI BESAR
+​A. Jenis Kamera Produksi Siaran Langsung (Broadcast Camera Rigs)
+​145. Kamera Jib / Kren Sinematik (Broadcast Jib / Crane Cam): Kamera berlengan panjang yang berayun melengkung dari atas penonton turun menghampiri artis di hadapan pentas.
+​146. Kamera Kabel Udara (Stadium Spidercam / Cable Cam): Kamera yang meluncur laju di udara merentasi seluruh stadium dari hujung ke hujung dengan sudut pandangan tinggi.
+​147. Kamera Rel Hadapan Pentas (Dolly Track Cam): Kamera yang bergerak lancar di atas rel lurus di hadapan pentas sambil mengekalkan fokus pada artis.
+​148. Kamera Bahu / Steadicam Atas Pentas (On-Stage Steadicam Operator): Kamera bergerak dinamik mengelilingi artis di atas pentas dengan goyangan semula jadi yang sinematik.
+​149. Kamera Udara Drone FPV (FPV Concert Drone Cam): Kamera pantas yang boleh terbang melintasi celah truss, menyelam dari bumbung stadium ke pentas, dan berpusing mengelilingi menara lampu.
+​150. Kamera Penonton (Fan-Cam / Audience POV): Sudut pandang dari tengah lautan lightstick penonton mendongak ke arah pentas gergasi.
+​151. Kamera Bawah Pentas (Low-Angle Hero Cam): Sudut kamera rendah mendongak ke atas untuk menampakkan artis kelihatan megah bersama pancaran lampu siling.
+​B. Logik "Akal" Pengarah Kamera Automatik (AI Broadcast Director)
+​152. Penukaran Kamera Automatik Mengikut Rentak (Auto-Cut on Beat): Pengarah AI menukar sudut kamera secara automatik setiap 4 atau 8 beat muzik dengan gabungan Wide Shot, Medium Shot, dan Close-Up.
+​153. Penjejakan Artis Pintar (Smart Subject Framing & Rule of Thirds): Kamera secara automatik meletakkan wajah artis pada titik fokus Rule of Thirds tanpa memotong bahagian kepala artis.
+​154. Pengesanan Penyanyi Aktif (Active Vocalist Focus): Dalam mod Duet atau Berkumpulan, kamera secara automatik menukar fokus kepada ahli yang sedang menyanyi pada waktu itu.
+​155. Elak Halangan Visual (Camera Obstruction Avoidance): Jika tiang truss atau asap tebal menghalang pandangan kamera aktif, pengarah AI secara pintar memotong (cut) ke kamera lain yang jelas.
+​156. Potongan Reaksi Penonton Semasa Sorakan Tinggi: Apabila Crowd Hype melonjak, kamera secara automatik memaparkan lautan lightstick penonton selama 2 saat sebelum kembali ke pentas.
+​157. Simulasi Goncangan Bass (Subwoofer Camera Shake): Apabila Pyro meletup atau bass drop berlaku, kamera bergetar halus mengikut jarak dari pentas.
+​C. Sistem Kawalan Kamera Manual, PIP & Mod Siaran HD
+​158. Suis Pertukaran Kamera Lancar (Cut vs Dissolve vs Whip-Pan Transition): Pilih gaya pertukaran antara kamera sama ada potongan segera (Hard Cut), pudar lembut (Cross-Dissolve), atau hayunan pantas (Whip-Pan).
+​159. Kawalan Dolly Zoom (Kesan Vertigo): Zum masuk sambil kamera berundur untuk menghasilkan kesan dramatik pada bahagian kemuncak lagu.
+​160. Kunci Sasaran Objek (Target Lock-On): Klik pada mana-mana artis, Lift Pentas, atau kumpulan lampu untuk mengunci pusat lensa kamera kepadanya.
+​161. Laluan Kamera Tersuai (Custom Camera Spline Track): Pengguna boleh meletakkan 2 hingga 10 titik kamera di udara untuk membentuk laluan sinematik tersendiri di dalam Timeline.
+​162. Paparan Multi-Kamera CCTV (4-Split & 6-Split Broadcast Monitor): Lihat semua suapan kamera secara serentak dalam grid monitor pengarah dan ketik mana-mana kotak untuk menjadikannya paparan utama (Live Program Out).
+​163. Suapan PIP Interaktif (Draggable & Resizable PIP Window): Tetingkap Picture-in-Picture boleh dialih kedudukannya, dibesarkan, atau ditukar kameranya dengan satu sentuhan.
+​164. Tindanan Broadcast HUD Pilihan (REC, LIVE, Timecode, Safe Frame): Paparan gaya siaran televisyen langsung dengan penunjuk LIVE, HD, dan garisan pemandu sinematik yang boleh dimatikan untuk rakaman bersih.
+​165. Simpan & Panggil Semula Kedudukan Kamera (Camera Memory Slots 1–12): Simpan 12 sudut kamera kegemaran dan bertukar antara kesemuanya dengan pantas semasa persembahan berlangsung.
+(Ditambah 40+ lagi butiran kamera termasuk kawalan kelajuan pusingan gimbal, had ketinggian lantai supaya kamera tidak menembusi tanah, simpanan tetapan FOV setiap kamera, dan penyegerakan penuh dengan trek Kamera di Timeline CapCut).

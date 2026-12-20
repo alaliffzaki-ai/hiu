@@ -266,21 +266,29 @@ export class SpatialAudioEngine {
   }
 
   /**
-   * Extracts vocal mid-frequency amplitude (approx 300Hz–3kHz) for real-time lip-sync.
+   * Extracts exact vocal frequency amplitude (300Hz–3400Hz) using AudioContext sampleRate.
    */
   getVocalLevel() {
     if (!this.isReady || !this.analyser || !this.freqData || this.el.paused) return 0;
     try {
-      const len = this.freqData.length;
-      const start = Math.floor(len * 0.08);
-      const end = Math.min(len, Math.ceil(len * 0.45));
+      this.analyser.getByteFrequencyData(this.freqData);
+      const sr = this.ctx?.sampleRate || 44100;
+      const binHz = sr / (this.analyser.fftSize || 1024);
+      const start = Math.max(1, Math.floor(300 / binHz));
+      const end = Math.min(this.freqData.length, Math.ceil(3400 / binHz));
       let sum = 0;
       for (let i = start; i < end; i += 1) sum += this.freqData[i];
       const count = Math.max(1, end - start);
-      return Math.min(1, (sum / (count * 255)) * 1.85);
+      return Math.min(1, (sum / (count * 255)) * 2.1);
     } catch {
       return 0;
     }
+  }
+
+  getLatencyMs() {
+    if (!this.ctx) return 0;
+    const lat = (this.ctx.baseLatency || 0) + (this.ctx.outputLatency || 0);
+    return Math.round(lat * 1000);
   }
 
   /**

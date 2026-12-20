@@ -115,6 +115,8 @@
         </button>
         <span id="fpsBadge" class="telemetry-pill">60 FPS</span>
         <span id="budgetBadge" class="telemetry-pill budget-pill hide-sm">GPU OK</span>
+        <span id="liveCoinBadge" class="telemetry-pill coin-pill hide-sm">🪙 1500</span>
+        <span id="telemetryAdv" class="telemetry-pill hidden">DC 0</span>
         <span id="recBadge" class="rec-pill hidden"><i class="rec-dot"></i><span id="recTimeText">00:00</span></span>
       </div>
 
@@ -342,10 +344,33 @@
               <canvas id="bsPreviewCanvas" width="320" height="320"></canvas>
               <span class="bs-drag-hint">Seret 360°</span>
             </div>
+            <div class="bs-light-test" id="bsLightTestBar">
+              <button class="chip active" data-ltest="normal" type="button">Normal</button>
+              <button class="chip" data-ltest="uv" type="button">UV</button>
+              <button class="chip" data-ltest="red" type="button">Merah</button>
+              <button class="chip" data-ltest="blue" type="button">Biru</button>
+              <button class="chip" data-ltest="flash" type="button">Flash</button>
+            </div>
           </div>
           <div class="bs-content-col" id="bsContent"></div>
         </div>
       </div>
+    </div>
+
+    <!-- Live Stage Rehearsal HUD (shown when launched from Backstage Training/Soundcheck) -->
+    <div id="rehearsalHud" class="rehearsal-hud glass hidden" role="region" aria-label="Rehearsal Mode HUD">
+      <div class="reh-top">
+        <span class="reh-badge" id="rehKindLabel">🎤 LATIHAN VOKAL</span>
+        <span class="reh-timer" id="rehTimerLabel">00:00 / 00:30</span>
+        <span class="reh-acc" id="rehAccLabel">Ketepatan 88%</span>
+        <span class="reh-safety">🔒 Pyro Dimatikan</span>
+      </div>
+      <div class="reh-bar"><i id="rehProgressBar" style="width:0%"></i></div>
+      <div class="reh-actions">
+        <button id="rehWorkLightBtn" class="pill-btn active" type="button">💡 Work Lights ON</button>
+        <button id="rehBackBtn" class="pill-btn primary" type="button">← Kembali ke Backstage</button>
+      </div>
+      <div id="rehCountdown" class="reh-countdown hidden">3</div>
     </div>
 
     <!-- Loading Curtain -->

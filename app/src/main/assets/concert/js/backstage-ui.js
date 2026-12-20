@@ -70,6 +70,12 @@ export class BackstageStudio {
         this.render();
       });
     });
+    document.querySelectorAll("#bsLightTestBar [data-ltest]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#bsLightTestBar [data-ltest]").forEach((b) => b.classList.toggle("active", b === btn));
+        this.preview3d?.setLightTest(btn.dataset.ltest);
+      });
+    });
   }
 
   open(tab = "wardrobe") {
@@ -82,12 +88,14 @@ export class BackstageStudio {
         console.warn("Preview3D fallback:", err);
       }
     }
+    this.preview3d?.setPaused(false);
     this.render();
   }
 
   close() {
     this.stopMetronome();
     this.rhythmActive = false;
+    this.preview3d?.setPaused(true);
     this.modal?.classList.add("hidden");
     this.app.engine.performerSystem.rebuild(this.app.state, true);
   }
@@ -389,11 +397,26 @@ export class BackstageStudio {
     const today = new Date().toISOString().slice(0, 10);
     const crateReady = eco.dailyCrateDate !== today;
 
+    const quests = eco.quests || [];
+    const tier = eco.venueTier || 1;
+    const tierCost = tier === 1 ? 600 : tier === 2 ? 1200 : 0;
+
     this.content.innerHTML = `
       <div class="panel-card">
-        <div class="panel-title"><span>KEDAI KONSERT &amp; KATALOG</span><span>Percuma (Tiada Paywall)</span></div>
+        <div class="panel-title"><span>KEDAI KONSERT &amp; KATALOG</span><span>Combo x${eco.combo || 1}</span></div>
         <label class="toggle-line"><span>🔓 Mod Sandbox Unlock All</span><input id="bsSandboxAll" type="checkbox" ${eco.sandboxUnlockAll ? "checked" : ""} /></label>
         <button class="chip active" id="bsDailyCrateBtn" type="button">${crateReady ? "🎁 Tuntut Kotak Inspirasi Harian (+250 Syiling!)" : "✓ Kotak Harian Sudah Dituntut"}</button>
+        <button class="chip" id="bsVenueUpgBtn" type="button" style="margin-top:5px">${tier >= 3 ? "🏟 Stadium Mega Maksimum (Tier 3)" : `⬆️ Naik Taraf Kapasiti Stadium → Tier ${tier + 1} (🪙 ${tierCost})`}</button>
+      </div>
+      <div class="panel-card">
+        <div class="panel-title"><span>MISI PENGARAH (DIRECTOR QUESTS)</span></div>
+        ${quests.map((q) => {
+          const done = q.progress >= q.target;
+          return `<div class="quest-row">
+            <div><strong>${esc(q.title)}</strong><br><small>${Math.min(q.target, Math.round(q.progress))}/${q.target} · +🪙 ${q.reward}</small></div>
+            <button class="mini-btn ${done && !q.claimed ? "primary" : ""}" data-claim-q="${q.id}" type="button" ${q.claimed ? "disabled" : ""}>${q.claimed ? "✓ Selesai" : done ? "Tuntut" : "..."}</button>
+          </div>`;
+        }).join("")}
       </div>
       <div class="panel-card">
         <div class="panel-title"><span>PAKEJ KOSTUM, PROP, SFX &amp; PENTAS</span></div>
@@ -438,6 +461,25 @@ export class BackstageStudio {
       this.app.toast("🎁 +250 Syiling Pentas & +2 Fame Stars!");
       this.render();
     });
+    this.content.querySelector("#bsVenueUpgBtn")?.addEventListener("click", () => {
+      if (tier >= 3) { this.app.toast("Kapasiti Stadium sudah pada tahap Mega (Tier 3)!"); return; }
+      if (eco.coins < tierCost && !eco.sandboxUnlockAll) { this.app.toast("Syiling belum mencukupi untuk naik taraf stadium!"); return; }
+      if (!eco.sandboxUnlockAll) eco.coins -= tierCost;
+      eco.venueTier = tier + 1;
+      this.app.state.crowd.count = Math.min(4800, this.app.state.crowd.count + 800);
+      this.app.engine.rebuildCrowd();
+      this.app.toast(`Stadium dinaik taraf ke Tier ${eco.venueTier}! Kapasiti +800 penonton!`);
+      this.render();
+    });
+    this.content.querySelectorAll("[data-claim-q]").forEach((b) => b.addEventListener("click", () => {
+      const q = (eco.quests || []).find((x) => x.id === b.dataset.claimQ);
+      if (!q || q.claimed || q.progress < q.target) return;
+      q.claimed = true;
+      eco.coins += q.reward;
+      eco.stars += 1;
+      this.app.toast(`Misi Selesai! +${q.reward} Syiling & +1 Star!`);
+      this.render();
+    }));
     this.content.querySelectorAll("[data-wish]").forEach((b) => b.addEventListener("click", () => {
       const id = b.dataset.wish;
       if (eco.wishlist.includes(id)) eco.wishlist = eco.wishlist.filter((x) => x !== id);
@@ -484,6 +526,10 @@ export class BackstageStudio {
           <button class="chip" id="bsPrevWave" type="button">Uji Wave</button>
           <button class="chip" id="bsFormDrill" type="button">Formation Drill</button>
         </div>
+        <div class="btn-grid" style="margin-top:6px">
+          <button class="chip active" id="bsLiveRehVocal" type="button">🎤 Latihan Vokal Pentas</button>
+          <button class="chip active" id="bsLiveRehDance" type="button">💃 Latihan Tarian Pentas</button>
+        </div>
       </div>
 
       <div class="panel-card">
@@ -523,6 +569,14 @@ export class BackstageStudio {
       const p = this.app.state.performers;
       p.formation = order[(order.indexOf(p.formation) + 1) % order.length];
       this.app.toast(`Formation Drill → ${p.formation.toUpperCase()}`);
+    });
+    this.content.querySelector("#bsLiveRehVocal")?.addEventListener("click", () => {
+      this.close();
+      this.app.startRehearsal("vocal");
+    });
+    this.content.querySelector("#bsLiveRehDance")?.addEventListener("click", () => {
+      this.close();
+      this.app.startRehearsal("dance");
     });
     this.content.querySelector("#bsBpm")?.addEventListener("input", (e) => { tr.bpm = Number(e.target.value); if (this.metroTimer) { this.stopMetronome(); this.startMetronome(); } });
     this.content.querySelector("#bsMetroBtn")?.addEventListener("click", () => {
@@ -610,7 +664,10 @@ export class BackstageStudio {
           <button class="chip" id="scLedFlash" type="button">Uji LED Flash</button>
         </div>
         <label class="toggle-line"><span>Zon Bahaya Pyro Merah di Pentas</span><input id="scPyroZone" type="checkbox" ${sc.pyroDangerZones ? "checked" : ""} /></label>
-        <button class="chip" id="scCalCam" type="button">Kalibrasi Kamera &amp; Buka PIP</button>
+        <div class="btn-grid">
+          <button class="chip" id="scCalCam" type="button">Kalibrasi PIP</button>
+          <button class="chip active" id="scLiveRehBtn" type="button">🔧 Soundcheck Pentas Live</button>
+        </div>
       </div>
 
       <div class="panel-card">
@@ -640,6 +697,10 @@ export class BackstageStudio {
       this.app.setPipEnabled(true);
       this.app.engine.regenerateAutoBookmarks();
       this.app.toast("PIP & 5 Sudut Kamera Dikalibrasi!");
+    });
+    this.content.querySelector("#scLiveRehBtn")?.addEventListener("click", () => {
+      this.close();
+      this.app.startRehearsal("soundcheck");
     });
   }
 

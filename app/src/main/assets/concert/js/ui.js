@@ -138,6 +138,18 @@ function renderConsoleTab(el, app) {
         <button class="chip" id="lhLiftDown" type="button">LIFT ▼</button>
         <button class="chip" id="lhOpenStage" type="button">OPEN</button>
       </div>
+      <div style="margin-top:6px;">
+        ${sliderRow("lhLiftMeters", "Lift Hidraulik (−4.5m..+12m)", -4.5, 12.0, 0.5, s.mechControl?.targetHeightMeters ?? 0, "m")}
+        <div class="btn-grid-4">
+          <button class="chip" data-lhset="-4.5" type="button">PIT -4.5m</button>
+          <button class="chip" data-lhset="0" type="button">RATA 0m</button>
+          <button class="chip" data-lhset="4.5" type="button">+4.5m</button>
+          <button class="chip" data-lhset="10.5" type="button">SKY +10m</button>
+        </div>
+        <div class="btn-grid-3" style="margin-top:4px;">
+          ${[["dramatic", "8s Dramatik"], ["normal", "2s Normal"], ["pop", "0.8s Pop"]].map(([k, lbl]) => `<button class="chip ${(s.mechControl?.speedPreset || "normal") === k ? "active" : ""}" data-lhspd="${k}" type="button">${lbl}</button>`).join("")}
+        </div>
+      </div>
     </div>
 
     <div class="panel-card">
@@ -212,8 +224,34 @@ function renderConsoleTab(el, app) {
     s.ledScreens.forEach((l) => { l.splitAmount = next; });
     driveMech("split_led", next);
   });
-  el.querySelector("#lhLiftUp")?.addEventListener("click", () => driveMech("lift", 1));
-  el.querySelector("#lhLiftDown")?.addEventListener("click", () => driveMech("lift", 0));
+  const setLiftTarget = (meters) => {
+    const val = Math.max(-4.5, Math.min(12.0, Number(meters) || 0));
+    s.mechControl.targetHeightMeters = val;
+    s.mechanicals.forEach((m) => {
+      if (m.kind === "lift" || m.kind === "b_lift" || m.kind === "toaster_lift") {
+        m.targetHeightMeters = val;
+        m.targetValue = Math.max(0, Math.min(1, val / 4.2));
+      }
+    });
+    app.audio.playLiftHum(s.settings.mechanicalSfxOn);
+  };
+  el.querySelector("#lhLiftUp")?.addEventListener("click", () => {
+    setLiftTarget(Math.min(12.0, (s.mechControl.targetHeightMeters ?? 0) + 3.0));
+    renderConsoleTab(el, app);
+  });
+  el.querySelector("#lhLiftDown")?.addEventListener("click", () => {
+    setLiftTarget(Math.max(-4.5, (s.mechControl.targetHeightMeters ?? 0) - 3.0));
+    renderConsoleTab(el, app);
+  });
+  bindSlider(el, "lhLiftMeters", (v) => setLiftTarget(v), "m", 1);
+  el.querySelectorAll("[data-lhset]").forEach((b) => b.addEventListener("click", () => {
+    setLiftTarget(Number(b.dataset.lhset));
+    renderConsoleTab(el, app);
+  }));
+  el.querySelectorAll("[data-lhspd]").forEach((b) => b.addEventListener("click", () => {
+    s.mechControl.speedPreset = b.dataset.lhspd;
+    renderConsoleTab(el, app);
+  }));
   el.querySelector("#lhOpenStage")?.addEventListener("click", () => {
     const cur = s.mechanicals.find((m) => m.kind === "open_stage")?.targetValue || 0;
     driveMech("open_stage", cur > 0.5 ? 0 : 1);
@@ -298,6 +336,21 @@ function renderLightsTab(el, app) {
       ${toggleRow("ltFloods", "Stadium Flood Lights", lc.stadiumFloodsOn)}
       ${toggleRow("ltHeart", "Heartbeat Pulse", lc.heartbeatPulse)}
       ${toggleRow("ltShutter", "Shutter Strobe", lc.shutterStrobe)}
+      ${sliderRow("ltDuty", "Strobe Duty Cycle", 0.1, 0.9, 0.05, lc.strobeDutyCycle ?? 0.45)}
+      ${sliderRow("ltKelvin", "Suhu Warna Kelvin (K)", 2700, 8000, 100, lc.colorTempK ?? 5600, "K")}
+      <div style="font-size:10px;color:var(--text-muted)">Prism Beam Splitter</div>
+      <div class="btn-grid-3">
+        ${[1, 3, 6].map((f) => `<button class="chip ${(lc.prismFacets || 1) === f ? "active" : ""}" data-prism="${f}" type="button">${f === 1 ? "SINGLE" : f + "-FACET"}</button>`).join("")}
+      </div>
+      ${toggleRow("ltFrost", "Frost Filter (Soft Wash)", Boolean(lc.frostFilter))}
+      ${toggleRow("ltTungsten", "Tungsten Amber Drift", lc.tungstenDrift !== false)}
+      ${toggleRow("ltLedMit", "LED Screen Glare Mitigation", lc.ledGlareMitigation !== false)}
+      ${toggleRow("ltLedBounce", "LED Screen Area Bounce", lc.ledAreaBounce !== false)}
+      <div style="font-size:10px;color:var(--text-muted)">Anti-Tembus Light Occlusion</div>
+      <div class="btn-grid">
+        <button class="chip ${(lc.occlusionMode || "full_prop") === "fast_plane" ? "active" : ""}" data-occ="fast_plane" type="button">Fast Plane</button>
+        <button class="chip ${(lc.occlusionMode || "full_prop") === "full_prop" ? "active" : ""}" data-occ="full_prop" type="button">Full Prop Raycast</button>
+      </div>
     </div>
 
     <div class="panel-card">
@@ -400,6 +453,21 @@ function renderLightsTab(el, app) {
   bindToggle(el, "ltFloods", (v) => { lc.stadiumFloodsOn = v; });
   bindToggle(el, "ltHeart", (v) => { lc.heartbeatPulse = v; });
   bindToggle(el, "ltShutter", (v) => { lc.shutterStrobe = v; });
+  bindSlider(el, "ltDuty", (v) => { lc.strobeDutyCycle = v; });
+  bindSlider(el, "ltKelvin", (v) => { lc.colorTempK = v; }, "K", 0);
+  el.querySelectorAll("[data-prism]").forEach((b) => b.addEventListener("click", () => {
+    lc.prismFacets = Number(b.dataset.prism);
+    renderLightsTab(el, app);
+  }));
+  bindToggle(el, "ltFrost", (v) => { lc.frostFilter = v; });
+  bindToggle(el, "ltTungsten", (v) => { lc.tungstenDrift = v; });
+  bindToggle(el, "ltLedMit", (v) => { lc.ledGlareMitigation = v; });
+  bindToggle(el, "ltLedBounce", (v) => { lc.ledAreaBounce = v; });
+  el.querySelectorAll("[data-occ]").forEach((b) => b.addEventListener("click", () => {
+    lc.occlusionMode = b.dataset.occ;
+    app.toast(b.dataset.occ === "full_prop" ? "Full Prop Raycast Occlusion ON" : "Fast Plane Occlusion ON");
+    renderLightsTab(el, app);
+  }));
   el.querySelector("#ltInvPan")?.addEventListener("click", () => { lc.invertPan = !lc.invertPan; renderLightsTab(el, app); });
   el.querySelector("#ltInvTilt")?.addEventListener("click", () => { lc.invertTilt = !lc.invertTilt; renderLightsTab(el, app); });
   el.querySelectorAll("[data-pan]").forEach((b) => b.addEventListener("click", () => {
@@ -724,6 +792,8 @@ function renderStageTab(el, app) {
       ${toggleRow("stShimmer", "Shimmer Curtain", st.shimmerCurtain)}
       ${toggleRow("stTunnel", "Entrance Tunnel", st.entranceTunnel)}
       ${toggleRow("stHideCrowd", "Hide Crowd (Build Helper)", s.crowd.hiddenForBuild)}
+      ${toggleRow("stDrumShield", "Acrylic Drum Shield Baffles", s.props.drumShieldOn !== false)}
+      ${sliderRow("stPianoLid", "Grand Piano Lid Open", 0, 1, 0.05, s.props.pianoLidAngle ?? 1.0)}
       <div class="control-row">
         <label>360° Ribbon Board Text</label>
         <input id="stRibbonTxt" type="text" value="${esc(st.ribbonText)}" />
@@ -777,6 +847,8 @@ function renderStageTab(el, app) {
   bindToggle(el, "stShimmer", (v) => { st.shimmerCurtain = v; app.engine.rebuildStage(); });
   bindToggle(el, "stTunnel", (v) => { st.entranceTunnel = v; app.engine.rebuildStage(); });
   bindToggle(el, "stHideCrowd", (v) => { s.crowd.hiddenForBuild = v; app.engine.rebuildCrowd(); });
+  bindToggle(el, "stDrumShield", (v) => { s.props.drumShieldOn = v; app.engine.rebuildProps(); });
+  bindSlider(el, "stPianoLid", (v) => { s.props.pianoLidAngle = v; });
   el.querySelector("#stRibbonTxt")?.addEventListener("change", (e) => { st.ribbonText = e.target.value; app.engine.rebuildVenue(); });
   el.querySelector("#stNeonTxt")?.addEventListener("change", (e) => { st.customNeonText = e.target.value; app.engine.rebuildProps(); });
   el.querySelector("#stFloorCol")?.addEventListener("input", (e) => { st.floorColor = e.target.value; app.engine.rebuildStage(); });
@@ -1255,9 +1327,30 @@ function renderSettingsTab(el, app) {
       </div>
       ${toggleRow("setShadows", "Real-Time Shadows", st.shadows)}
       ${toggleRow("setSaver", "30 FPS Battery Saver", st.fpsLimit === 30)}
+      ${toggleRow("setDrs", "Dynamic Resolution Scaling (DRS)", st.drsEnabled !== false)}
+      ${toggleRow("setTelemetry", "Telemetry Draw Calls & Latency", Boolean(st.showTelemetry))}
       ${toggleRow("setAutosave", "Autosave (every 2 min)", st.autosaveOn)}
       <button class="chip" id="setBenchBtn" type="button">Auto-Benchmark GPU</button>
       <div class="stat-row"><span>Perf / Budget</span><span id="setPerfStat">—</span></div>
+    </div>
+
+    <div class="panel-card">
+      <div class="panel-title"><span>CUSTOM GROUPS (${(s.customGroups || []).length})</span></div>
+      <div style="display:flex;gap:4px;align-items:center;">
+        <input id="cgNameInp" type="text" placeholder="Nama kumpulan..." />
+        <input id="cgColorInp" type="color" value="#00E5FF" style="width:36px;height:30px;padding:0;border:none;" />
+        <button class="chip" id="cgAddBtn" type="button" style="flex-shrink:0">+ Add</button>
+      </div>
+      <div class="item-list" style="margin-top:6px;">
+        ${(s.customGroups || []).map((g) => `
+          <div class="list-item">
+            <span style="display:flex;align-items:center;gap:6px;">
+              <i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(g.color || "#00E5FF")};"></i>
+              <b>${esc(g.name)}</b> <small>${(g.memberIds || []).length} ahli</small>
+            </span>
+            <button class="icon-mini danger" data-cgdel="${esc(g.id)}" type="button">✕</button>
+          </div>`).join("")}
+      </div>
     </div>
 
     <div class="panel-card">
@@ -1296,7 +1389,23 @@ function renderSettingsTab(el, app) {
   }));
   bindToggle(el, "setShadows", (v) => { st.shadows = v; app.engine.applyGraphicsSettings(); });
   bindToggle(el, "setSaver", (v) => { st.fpsLimit = v ? 30 : 60; });
+  bindToggle(el, "setDrs", (v) => { st.drsEnabled = v; if (!v) app.engine.applyGraphicsSettings(); });
+  bindToggle(el, "setTelemetry", (v) => { st.showTelemetry = v; app._syncHudLayout(); });
   bindToggle(el, "setAutosave", (v) => { st.autosaveOn = v; });
+  el.querySelector("#cgAddBtn")?.addEventListener("click", () => {
+    const nm = el.querySelector("#cgNameInp")?.value?.trim();
+    const col = el.querySelector("#cgColorInp")?.value || "#00E5FF";
+    if (!nm) { app.toast("Masukkan nama kumpulan dulu."); return; }
+    s.customGroups = Array.isArray(s.customGroups) ? s.customGroups : [];
+    const memberIds = s.selectedObject ? [s.selectedObject.id] : [];
+    s.customGroups.push({ id: genId("grp"), name: nm, color: col, memberIds });
+    renderSettingsTab(el, app);
+    app.toast(`Kumpulan "${nm}" ditambah!`);
+  });
+  el.querySelectorAll("[data-cgdel]").forEach((b) => b.addEventListener("click", () => {
+    s.customGroups = (s.customGroups || []).filter((g) => g.id !== b.dataset.cgdel);
+    renderSettingsTab(el, app);
+  }));
   el.querySelector("#setBenchBtn")?.addEventListener("click", () => app.runGpuBenchmark());
   bindToggle(el, "setSnap", (v) => { st.snapGrid = v; });
   el.querySelector("#snap05")?.addEventListener("click", () => { st.snapStep = 0.5; renderSettingsTab(el, app); });
@@ -1367,7 +1476,21 @@ function renderArtistTab(el, app) {
           ${PERFORMER_ANIMATIONS.map((a) => `<option value="${esc(a.id)}" ${p.activeEmote === a.id ? "selected" : ""}>${esc(a.label)}</option>`).join("")}
         </select>
       </div>
-      ${sliderRow("artAnimSpd", "Kelajuan Animasi", 0.5, 2.0, 0.05, p.animSpeed, "x")}
+      ${sliderRow("artAnimSpd", "Kelajuan Animasi", 0.25, 2.0, 0.05, p.animSpeed, "x")}
+      ${sliderRow("artSyncOff", "Domino Sync Offset", 0, 0.4, 0.02, p.syncOffsetSec || 0, "s")}
+      <div class="control-row">
+        <label for="artLookAt"><span>Look-At Override</span></label>
+        <select id="artLookAt">
+          ${[
+            ["auto", "AI Auto (Flirt + Audio)"],
+            ["camera", "Tatap Kamera"],
+            ["crowd_left", "Penonton Kiri"],
+            ["crowd_right", "Penonton Kanan"],
+            ["duet", "Pasangan Duet"],
+            ["stage_front", "Depan Pentas"]
+          ].map(([v, lbl]) => `<option value="${v}" ${(p.lookAtOverride || "auto") === v ? "selected" : ""}>${esc(lbl)}</option>`).join("")}
+        </select>
+      </div>
     </div>
 
     <div class="panel-card">
@@ -1389,6 +1512,21 @@ function renderArtistTab(el, app) {
 
     <div class="panel-card">
       <div class="panel-title"><span>KAWALAN, LIFT &amp; SOUNDCHECK</span></div>
+      <div class="btn-grid" style="margin-top:6px">
+        <div class="control-row">
+          <label for="artMicHand"><span>Tangan Mic</span></label>
+          <select id="artMicHand">
+            ${[["auto", "Auto Swap"], ["right", "Kanan"], ["left", "Kiri"]].map(([v, lbl]) => `<option value="${v}" ${(p.micHand || "auto") === v ? "selected" : ""}>${lbl}</option>`).join("")}
+          </select>
+        </div>
+        <div class="control-row">
+          <label for="artHandProp"><span>Prop Tangan</span></label>
+          <select id="artHandProp">
+            ${[["mic", "Mic"], ["stand", "Mic Stand"], ["guitar", "Gitar"], ["fan", "Kipas"], ["lightstick", "Lightstick"], ["empty", "Kosong"]].map(([v, lbl]) => `<option value="${v}" ${(activeArtist?.handProp || "mic") === v ? "selected" : ""}>${lbl}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+      ${sliderRow("artHeel", "Tinggi Tumit (Heel)", 0, 0.12, 0.01, activeArtist?.heelHeight || 0, "m")}
       ${toggleRow("artManualJoy", "Joystick Manual Artis", p.manualMode)}
       ${toggleRow("artRideLift", "Lift Lock & Ride AI", p.rideLift)}
       ${toggleRow("artStageBase", "Tapak Bulat Figura (Base)", p.stageBaseOn)}
@@ -1398,6 +1536,17 @@ function renderArtistTab(el, app) {
       <div class="btn-grid" style="margin-top:6px">
         <button class="chip" id="artAddWp" type="button">+ Titik Tengah</button>
         <button class="chip" id="artClearWp" type="button">Padam Laluan (${p.waypoints.length})</button>
+      </div>
+      <div class="panel-title" style="margin-top:8px;"><span>PUPPETEER &amp; KEYFRAMES</span><span>${(p.recordedKeyframes || []).length} pts</span></div>
+      ${toggleRow("artRecMotion", "Rakam Gerakan Joystick", Boolean(p.recordingMotion))}
+      <div class="btn-grid-3" style="margin-top:4px">
+        <button class="chip" id="artApplyRec" type="button">Guna Laluan</button>
+        <button class="chip" id="artClearRec" type="button">Reset Rakam</button>
+        <button class="chip" id="artMirrorWp" type="button">↔ Mirror X</button>
+      </div>
+      <div class="btn-grid" style="margin-top:4px">
+        <button class="chip" id="artCopyKf" type="button">📋 Salin Waypoint</button>
+        <button class="chip" id="artPasteKf" type="button">📥 Tampal (+Mirror)</button>
       </div>
     </div>
   `;
@@ -1427,6 +1576,23 @@ function renderArtistTab(el, app) {
     renderArtistTab(el, app);
   });
   bindSlider(el, "artAnimSpd", (v) => { p.animSpeed = v; }, "x", 2);
+  bindSlider(el, "artSyncOff", (v) => { p.syncOffsetSec = v; }, "s", 2);
+  el.querySelector("#artLookAt")?.addEventListener("change", (e) => { p.lookAtOverride = e.target.value; });
+  el.querySelector("#artMicHand")?.addEventListener("change", (e) => {
+    p.micHand = e.target.value;
+    app.engine.performerSystem.rebuild(s, true);
+  });
+  el.querySelector("#artHandProp")?.addEventListener("change", (e) => {
+    if (!activeArtist) return;
+    activeArtist.handProp = e.target.value;
+    activeArtist.useMicStand = e.target.value === "stand";
+    app.engine.performerSystem.rebuild(s, true);
+  });
+  bindSlider(el, "artHeel", (v) => {
+    if (!activeArtist) return;
+    activeArtist.heelHeight = v;
+    app.engine.performerSystem.rebuild(s, true);
+  }, "m", 2);
 
   el.querySelector("#artMicSel")?.addEventListener("change", (e) => {
     if (!activeArtist) return;
@@ -1488,5 +1654,48 @@ function renderArtistTab(el, app) {
     p.followWaypoints = false;
     app.engine.performerSystem.rebuild(s, true);
     renderArtistTab(el, app);
+  });
+  bindToggle(el, "artRecMotion", (v) => {
+    p.recordingMotion = v;
+    if (v && !p.manualMode) {
+      p.manualMode = true;
+      app.syncArtistJoystick();
+      renderArtistTab(el, app);
+    }
+    app.toast(v ? "● Merakam gerakan Puppeteer..." : "Rakaman berhenti");
+  });
+  el.querySelector("#artApplyRec")?.addEventListener("click", () => {
+    const rec = p.recordedKeyframes || [];
+    if (rec.length < 2) { app.toast("Rakam sekurang-kurangnya 2 titik dulu."); return; }
+    p.waypoints = rec.map((pt) => ({ x: pt.x, z: pt.z }));
+    p.followWaypoints = true;
+    app.engine.performerSystem.rebuild(s, true);
+    renderArtistTab(el, app);
+    app.toast(`Laluan dirakam (${p.waypoints.length} titik) digunakan!`);
+  });
+  el.querySelector("#artClearRec")?.addEventListener("click", () => {
+    p.recordedKeyframes = [];
+    p.recordingMotion = false;
+    renderArtistTab(el, app);
+    app.toast("Data rakaman dipadam.");
+  });
+  el.querySelector("#artMirrorWp")?.addEventListener("click", () => {
+    if (!p.waypoints.length) { app.toast("Tiada waypoint untuk dicerminkan."); return; }
+    p.waypoints = p.waypoints.map((w) => ({ x: -w.x, z: w.z }));
+    app.engine.performerSystem.rebuild(s, true);
+    app.toast("Laluan waypoint dicerminkan (Mirror X)!");
+  });
+  el.querySelector("#artCopyKf")?.addEventListener("click", () => {
+    app._copiedWaypoints = p.waypoints.map((w) => ({ x: w.x, z: w.z }));
+    app.toast(`${app._copiedWaypoints.length} waypoint disalin!`);
+  });
+  el.querySelector("#artPasteKf")?.addEventListener("click", () => {
+    const buf = app._copiedWaypoints || [];
+    if (!buf.length) { app.toast("Tiada salinan waypoint."); return; }
+    p.waypoints = [...p.waypoints, ...buf.map((w) => ({ x: -w.x, z: w.z }))];
+    p.followWaypoints = true;
+    app.engine.performerSystem.rebuild(s, true);
+    renderArtistTab(el, app);
+    app.toast("Waypoint ditampal (Mirror X)!");
   });
 }

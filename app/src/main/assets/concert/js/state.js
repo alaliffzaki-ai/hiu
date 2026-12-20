@@ -41,7 +41,7 @@ export const LIGHTSTICK_SHAPES = ["globe", "star", "crown", "diamond", "glowstic
 
 export const CAMERA_RIG_TYPES = [
   "manual", "spidercam", "jib", "dolly", "steadicam", "drone",
-  "fancam", "backstage", "crowd_react", "topdown", "orbit360"
+  "fancam", "backstage", "crowd_react", "topdown", "orbit360", "low_angle"
 ];
 
 export const CAMERA_LUTS = ["normal", "cinema_cold", "warm_concert", "bw"];
@@ -95,6 +95,8 @@ export function createDefaultArtist(idx = 0, name = "Lead Star") {
     gloss: 0.52,
     metallic: 0.14,
     useMicStand: idx === 0,
+    handProp: idx === 3 ? "guitar" : idx === 2 ? "empty" : "mic",
+    heelHeight: isSecond ? 0.06 : 0.0,
     stats: { vocal: 68, dance: 62, charisma: 70, stamina: 65, micSkill: 55 },
     quickOutfits: [null, null, null, null]
   };
@@ -178,7 +180,17 @@ export function createDefaultState() {
       lasersOn: true,
       activePositionPreset: 1,
       groupRandomActive: false,
-      userCuePresets: []
+      userCuePresets: [],
+      // v6.0 Volumetric Optics & Anti-Tembus Occlusion
+      frostFilter: false,
+      prismFacets: 1, // 1 | 3 | 6
+      colorTempK: 5600, // 2700..8000
+      tungstenDrift: true,
+      strobeDutyCycle: 0.45, // 0.1..0.9
+      lensDirtOn: true,
+      occlusionMode: "full_prop", // fast_plane | full_prop
+      ledGlareMitigation: true,
+      ledAreaBounce: true
     },
 
     followSpot: {
@@ -231,6 +243,8 @@ export function createDefaultState() {
       neon_sign: true,
       floating_cubes: false,
       kinetic_pods: true,
+      drumShieldOn: true,
+      pianoLidAngle: 1.0, // 0=closed, 0.5=half, 1.0=full open
       artistOutfitColor: "#00E5FF"
     },
 
@@ -259,7 +273,9 @@ export function createDefaultState() {
       mode: "sync",
       activeGroup: "A",
       selectedMechId: null,
-      motorSpeedSec: 2.0
+      motorSpeedSec: 2.0,
+      speedPreset: "normal", // dramatic (8s) | normal (2s) | pop (0.8s)
+      targetHeightMeters: 0.0 // -4.5m..+12.0m
     },
 
     speakers: [],
@@ -374,9 +390,14 @@ export function createDefaultState() {
       selectedArtistId: "art_1",
       activeEmote: "auto",
       animSpeed: 1.0,
+      syncOffsetSec: 0.0,
+      lookAtOverride: "auto", // auto | camera | crowd_left | crowd_right | duet | stage_front
+      micHand: "auto", // auto | right | left
       manualMode: false,
       joystickX: 0,
       joystickY: 0,
+      recordingMotion: false,
+      recordedKeyframes: [],
       followWaypoints: false,
       waypoints: [],
       rideLift: false,
@@ -391,13 +412,34 @@ export function createDefaultState() {
         createDefaultArtist(3, "Gitaris")
       ]
     },
+    rehearsal: {
+      active: false,
+      kind: "vocal", // vocal | dance | soundcheck
+      workLights: true,
+      countdown: 0,
+      progress: 0,
+      accuracy: 88,
+      durationSec: 30
+    },
+    customGroups: [
+      { id: "grp_wings", name: "Sayap Kiri & Kanan", color: "#00E5FF", memberIds: [] },
+      { id: "grp_finale", name: "Pyro Finale", color: "#FF3B5C", memberIds: [] }
+    ],
     economy: {
       coins: 1500,
       stars: 12,
+      combo: 1,
+      liveEarned: 0,
+      venueTier: 1,
       sandboxUnlockAll: false,
       unlockedItems: [],
       wishlist: [],
-      dailyCrateDate: ""
+      dailyCrateDate: "",
+      quests: [
+        { id: "q_hype", title: "Capai 85% Hype Penonton", target: 85, progress: 0, reward: 220, claimed: false },
+        { id: "q_flash", title: "Cetuskan 8 LED Flash", target: 8, progress: 0, reward: 180, claimed: false },
+        { id: "q_pyro", title: "Tembak 5 SFX Pyro / Api", target: 5, progress: 0, reward: 200, claimed: false }
+      ]
     },
     training: {
       practiceRoom: false,
@@ -417,6 +459,8 @@ export function createDefaultState() {
       sfxDensity: 0.85,
       beamDensity: 1.0,
       fpsLimit: 60,
+      drsEnabled: true,
+      showTelemetry: false,
       masterVolume: 0.85,
       reverbAmount: 0.45,
       bassBoost: 4,
@@ -612,6 +656,8 @@ export function validateAndMergeProject(raw, base = createDefaultState()) {
       kind: ["lift", "open_stage", "split_led", "b_lift", "flying_bridge", "toaster_lift"].includes(it?.kind) ? it.kind : "lift",
       group: ["A", "B", "C"].includes(it?.group) ? it.group : "A",
       value: num(it?.value, 0, 0, 1), targetValue: num(it?.targetValue, 0, 0, 1),
+      heightMeters: typeof it?.heightMeters === "number" ? num(it.heightMeters, 0, -4.5, 12.0) : undefined,
+      targetHeightMeters: typeof it?.targetHeightMeters === "number" ? num(it.targetHeightMeters, 0, -4.5, 12.0) : undefined,
       x: num(it?.x, 0, -40, 40), z: num(it?.z, -8, -40, 40), width: num(it?.width, 6, 2, 30), depth: num(it?.depth, 4, 2, 20)
     }));
   }
@@ -749,8 +795,13 @@ export function validateAndMergeProject(raw, base = createDefaultState()) {
       formation: ["line", "v_shape", "circle", "diamond", "staggered"].includes(rp.formation) ? rp.formation : "v_shape",
       selectedArtistId: str(rp.selectedArtistId, "art_1"),
       activeEmote: str(rp.activeEmote, "auto"),
-      animSpeed: num(rp.animSpeed, 1.0, 0.5, 2.0),
+      animSpeed: num(rp.animSpeed, 1.0, 0.25, 2.0),
+      syncOffsetSec: num(rp.syncOffsetSec, 0.0, 0.0, 0.4),
+      lookAtOverride: ["auto", "camera", "crowd_left", "crowd_right", "duet", "stage_front"].includes(rp.lookAtOverride) ? rp.lookAtOverride : "auto",
+      micHand: ["auto", "right", "left"].includes(rp.micHand) ? rp.micHand : "auto",
       manualMode: Boolean(rp.manualMode),
+      recordingMotion: false,
+      recordedKeyframes: Array.isArray(rp.recordedKeyframes) ? rp.recordedKeyframes.slice(0, 600) : [],
       followWaypoints: Boolean(rp.followWaypoints),
       waypoints: Array.isArray(rp.waypoints) ? rp.waypoints.slice(0, 24) : [],
       rideLift: Boolean(rp.rideLift),
@@ -764,14 +815,28 @@ export function validateAndMergeProject(raw, base = createDefaultState()) {
     };
   }
 
+  if (Array.isArray(raw.customGroups)) {
+    s.customGroups = raw.customGroups.slice(0, 24).map((g, i) => ({
+      id: str(g?.id, `grp_${i + 1}`),
+      name: str(g?.name, `Group ${i + 1}`).slice(0, 28),
+      color: str(g?.color, "#00E5FF"),
+      memberIds: Array.isArray(g?.memberIds) ? g.memberIds.slice(0, 64) : []
+    }));
+  }
+
   if (raw.economy && typeof raw.economy === "object") {
     s.economy = {
+      ...s.economy,
       coins: Math.max(0, Math.round(num(raw.economy.coins, 1500, 0, 999999))),
       stars: Math.max(0, Math.round(num(raw.economy.stars, 12, 0, 99999))),
+      combo: Math.max(1, Math.min(5, Math.round(num(raw.economy.combo, 1, 1, 5)))),
+      liveEarned: Math.max(0, Math.round(num(raw.economy.liveEarned, 0, 0, 999999))),
+      venueTier: Math.max(1, Math.min(3, Math.round(num(raw.economy.venueTier, 1, 1, 3)))),
       sandboxUnlockAll: Boolean(raw.economy.sandboxUnlockAll),
       unlockedItems: Array.isArray(raw.economy.unlockedItems) ? raw.economy.unlockedItems.slice(0, 500) : [],
       wishlist: Array.isArray(raw.economy.wishlist) ? raw.economy.wishlist.slice(0, 200) : [],
-      dailyCrateDate: typeof raw.economy.dailyCrateDate === "string" ? raw.economy.dailyCrateDate : ""
+      dailyCrateDate: typeof raw.economy.dailyCrateDate === "string" ? raw.economy.dailyCrateDate : "",
+      quests: Array.isArray(raw.economy.quests) && raw.economy.quests.length > 0 ? raw.economy.quests.slice(0, 10) : s.economy.quests
     };
   }
 
@@ -825,6 +890,7 @@ export function serializeProject(state) {
     cctv: state.cctv,
     crowd: state.crowd,
     performers: state.performers,
+    customGroups: state.customGroups,
     economy: state.economy,
     training: state.training,
     soundcheck: state.soundcheck,

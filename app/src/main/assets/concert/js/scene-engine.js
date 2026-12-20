@@ -18,44 +18,20 @@ import { buildFohBooth3D, buildStageProps, createRibbonTexture } from "./props-b
 import { CrowdLightStickSystem } from "./crowd-lightstick.js";
 import { CameraRigSystem } from "./camera-system.js";
 import { PerformerSystem } from "./performer-system.js";
+import {
+  makeVolumetricBeamMaterial,
+  rayClipBeam,
+  kelvinToColor,
+  getLiftHeightMeters,
+  getLiftTopY,
+  getOrganicSmokeTexture,
+  getFlameTexture,
+  getSparkTexture,
+  getSpotDecalTexture
+} from "./optics-fx.js";
 
 function makeBeamMaterial(colorHex = "#00E5FF", intensity = 1.0) {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    uniforms: {
-      uColor: { value: new THREE.Color(colorHex) },
-      uIntensity: { value: intensity }
-    },
-    vertexShader: `
-      varying vec2 vUv;
-      varying vec3 vNormal;
-      varying vec3 vViewDir;
-      void main() {
-        vUv = uv;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vNormal = normalize(normalMatrix * normal);
-        vViewDir = normalize(-mvPos.xyz);
-        gl_Position = projectionMatrix * mvPos;
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 uColor;
-      uniform float uIntensity;
-      varying vec2 vUv;
-      varying vec3 vNormal;
-      varying vec3 vViewDir;
-      void main() {
-        float fadeLen = smoothstep(0.0, 0.85, vUv.y) * smoothstep(1.0, 0.91, vUv.y);
-        float edge = pow(abs(dot(vNormal, vViewDir)), 1.45);
-        float alpha = fadeLen * edge * 0.44 * uIntensity;
-        vec3 col = mix(uColor, vec3(1.0), smoothstep(0.76, 1.0, vUv.y) * 0.52);
-        gl_FragColor = vec4(col * (0.9 + uIntensity * 0.35), clamp(alpha, 0.0, 0.88));
-      }
-    `
-  });
+  return makeVolumetricBeamMaterial(colorHex, intensity);
 }
 
 function makeSkyDome(mode = "sunset") {
@@ -227,12 +203,24 @@ export class ConcertSceneEngine {
     this.crowdInst = null;
     this.crewRigs = [];
     this.seatPositions = [];
-    this.propAnimRefs = { dancers: [], balloons: [], cubes: [], kineticPods: [], subCones: [], artist: null };
+    this.propAnimRefs = { dancers: [], balloons: [], cubes: [], kineticPods: [], subCones: [], ampWoofers: [], cymbals: [], pianoKeys: [], djPlatters: [], djVuBars: [], liftProps: [], propBounds: [], artist: null };
     this.ribbonTex = null;
     this.followSpotRig = null;
     this.laserMeshes = [];
     this.beaconLights = [];
     this.kabukiMesh = null;
+    this._rayOrigin = new THREE.Vector3();
+    this._rayDir = new THREE.Vector3();
+    this._rayQuat = new THREE.Quaternion();
+    this._rayOut = { hitLen: 25, hitKind: "none", hitX: 0, hitY: 0, hitZ: 0, nx: 0, ny: 1, nz: 0 };
+    this._decalUp = new THREE.Vector3(0, 0, 1);
+    this._hitNorm = new THREE.Vector3();
+    this._kelvinCol = new THREE.Color();
+    this._amberDriftCol = new THREE.Color("#ff7b1f");
+    this._tmpMatrix = new THREE.Matrix4();
+    this._tmpObj = new THREE.Object3D();
+    this.decalGroup = new THREE.Group();
+    this.scene.add(this.decalGroup);
 
     // Camera state
     this.curCamPos = new THREE.Vector3(0, 15, 36);
@@ -767,21 +755,120 @@ export class ConcertSceneEngine {
     this.propAnimRefs = animRefs;
   }
 
-  // -------------------- MECHANICAL STAGE --------------------
+  // -------------------- DUAL-RANGE HYDRAULIC / TELESCOPIC STAGE LIFTS (-4.5m..+12.0m) --------------------
   rebuildMechanicals() {
     this._clearGroup(this.mechGroup);
     this.mechRigs.clear();
     const stH = this.state.stage.height;
+    const steelMat = new THREE.MeshStandardMaterial({ color: "#8e9eb8", metalness: 0.85, roughness: 0.28 });
+    const darkSteel = new THREE.MeshStandardMaterial({ color: "#1d2538", metalness: 0.6, roughness: 0.42 });
+    const rimMat = new THREE.MeshBasicMaterial({ color: this.state.stage.accentColor || "#00E5FF" });
+    const railGlassMat = new THREE.MeshPhysicalMaterial({
+      color: "#c8e6ff", transparent: true, opacity: 0.25, roughness: 0.1, metalness: 0.1, side: THREE.DoubleSide
+    });
+
     for (const m of this.state.mechanicals) {
       const g = new THREE.Group();
       g.userData = { type: "mech", id: m.id, name: m.name };
       if (m.kind === "lift" || m.kind === "b_lift" || m.kind === "toaster_lift") {
-        const plat = new THREE.Mesh(new THREE.BoxGeometry(m.width, 0.48, m.depth), new THREE.MeshStandardMaterial({ color: "#28324a", metalness: 0.5, roughness: 0.35 }));
-        const rim = new THREE.Mesh(new THREE.BoxGeometry(m.width + 0.16, 0.12, m.depth + 0.16), new THREE.MeshBasicMaterial({ color: "#00E5FF" }));
-        rim.position.y = 0.22; plat.add(rim);
-        g.position.set(m.x, stH + 0.1 + m.value * 4.2, m.z);
-        g.add(plat);
-        this.mechRigs.set(m.id, { group: g, kind: "lift", baseY: stH + 0.1 });
+        const w = m.width || 6;
+        const d = m.depth || 4;
+        const curMeters = getLiftHeightMeters(m);
+        const topY = getLiftTopY(m, stH);
+
+        // Moving Platform Deck + Under-Lift LED Rim
+        const platGroup = new THREE.Group();
+        platGroup.position.set(m.x, topY - 0.24, m.z);
+        const plat = new THREE.Mesh(new THREE.BoxGeometry(w, 0.48, d), darkSteel);
+        const rim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.18, 0.11, d + 0.18), rimMat.clone());
+        rim.position.y = 0.2;
+        const underGlow = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.08, d * 0.88), rimMat.clone());
+        underGlow.position.y = -0.26;
+        plat.add(rim, underGlow);
+        platGroup.add(plat);
+
+        // Auto-Pop Safety Guardrails (appear smoothly when lift > +2.0m in the air!)
+        const rails = new THREE.Group();
+        rails.position.y = 0.24;
+        const railH = 1.05;
+        const addRail = (rx, rz, rw, rd) => {
+          const panel = new THREE.Mesh(new THREE.BoxGeometry(rw, railH, rd), railGlassMat);
+          panel.position.set(rx, railH / 2, rz);
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(rw + 0.04, 0.06, rd + 0.04), steelMat);
+          cap.position.set(rx, railH, rz);
+          rails.add(panel, cap);
+        };
+        addRail(0, -d / 2 + 0.05, w - 0.1, 0.05);
+        addRail(0, d / 2 - 0.05, w - 0.1, 0.05);
+        addRail(-w / 2 + 0.05, 0, 0.05, d - 0.1);
+        addRail(w / 2 - 0.05, 0, 0.05, d - 0.1);
+        rails.visible = curMeters > 1.8;
+        platGroup.add(rails);
+
+        // Sub-Stage Pit Well opening (dark shaft + safety yellow/cyan edge strip lights)
+        const pitDepth = 5.2;
+        const pit = new THREE.Mesh(
+          new THREE.BoxGeometry(w + 0.16, pitDepth, d + 0.16),
+          new THREE.MeshBasicMaterial({ color: "#05070e", side: THREE.BackSide })
+        );
+        pit.position.set(m.x, stH - pitDepth / 2, m.z);
+        const pitStrip = new THREE.Mesh(
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(w + 0.2, 0.08, d + 0.2)),
+          new THREE.LineBasicMaterial({ color: "#eab308" })
+        );
+        const pitFrame = new THREE.LineSegments(pitStrip.geometry, pitStrip.material);
+        pitFrame.position.set(m.x, stH + 0.04, m.z);
+
+        // Multi-Stage Telescopic Hydraulic Cylinders (3 nested segments beneath lift!)
+        const telGroup = new THREE.Group();
+        const cylOffsets = [[-w * 0.34, -d * 0.32], [w * 0.34, -d * 0.32], [-w * 0.34, d * 0.32], [w * 0.34, d * 0.32]];
+        const cylSegments = [];
+        cylOffsets.forEach(([ox, oz]) => {
+          const segs = [];
+          [0.24, 0.18, 0.12].forEach((rad) => {
+            const c = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad * 1.04, 1.0, 10), steelMat);
+            c.position.set(m.x + ox, stH, m.z + oz);
+            telGroup.add(c);
+            segs.push(c);
+          });
+          cylSegments.push(segs);
+        });
+
+        // Scissor-Lift Cross Truss X-arms underneath center
+        const scissorA = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 0.14), steelMat);
+        const scissorB = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 0.14), steelMat);
+        scissorA.position.set(m.x, stH, m.z);
+        scissorB.position.set(m.x, stH, m.z);
+        telGroup.add(scissorA, scissorB);
+
+        // Aerial Guide Cables (visible when lift rises above +4.0m!)
+        const cableMat = new THREE.LineBasicMaterial({ color: "#94a3b8", transparent: true, opacity: 0.65 });
+        const cables = [];
+        cylOffsets.forEach(([ox, oz]) => {
+          const cGeo = new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(m.x + ox, stH + 18, m.z + oz),
+            new THREE.Vector3(m.x + ox, topY, m.z + oz)
+          ]);
+          const line = new THREE.Line(cGeo, cableMat);
+          line.visible = curMeters > 4.0;
+          g.add(line);
+          cables.push({ line, ox, oz });
+        });
+
+        g.add(platGroup, pit, pitFrame, telGroup);
+        this.mechRigs.set(m.id, {
+          group: g,
+          platGroup,
+          rails,
+          cylSegments,
+          scissorA,
+          scissorB,
+          cables,
+          kind: "lift",
+          x: m.x,
+          z: m.z,
+          pitFloorY: stH - pitDepth + 0.2
+        });
       } else if (m.kind === "open_stage") {
         const wingMat = new THREE.MeshStandardMaterial({ color: "#1d2438", metalness: 0.38, roughness: 0.45 });
         const left = new THREE.Mesh(new THREE.BoxGeometry(m.width / 2, 0.36, m.depth), wingMat);
@@ -986,12 +1073,15 @@ export class ConcertSceneEngine {
     }
   }
 
-  // -------------------- LIGHTS, SHOWERS, LASERS & FOLLOW SPOTS --------------------
+  // -------------------- LIGHTS, SHOWERS, LASERS, PRISM & SURFACE HIT DECALS --------------------
   rebuildLights() {
     this._clearGroup(this.lightGroup);
+    this._clearGroup(this.decalGroup);
     this.lightRigs.clear();
     const maxB = Math.max(3, Math.round(this.state.lights.length * (this.state.settings.beamDensity || 1)));
     const headMat = new THREE.MeshStandardMaterial({ color: "#1c2230", metalness: 0.68, roughness: 0.35 });
+    const decalTex = getSpotDecalTexture();
+    const decalGeo = new THREE.PlaneGeometry(3.2, 3.2);
 
     this.state.lights.slice(0, maxB).forEach((lt, idx) => {
       const root = new THREE.Group();
@@ -1006,20 +1096,39 @@ export class ConcertSceneEngine {
       lens.position.z = 0.31;
       tiltPivot.add(housing, lens);
 
-      const len = lt.kind === "beam" ? 30 : lt.kind === "shower" ? 20 : lt.kind === "spotlight" ? 24 : 18;
-      const rad = Math.tan(THREE.MathUtils.degToRad(Math.min(48, Math.max(5, lt.angle)))) * len * 0.52;
-      const coneGeo = new THREE.CylinderGeometry(0.18, rad, len, 14, 1, true);
-      coneGeo.translate(0, -len / 2, 0);
+      const baseLen = lt.kind === "beam" ? 36 : lt.kind === "shower" ? 26 : lt.kind === "spotlight" ? 30 : 22;
+      const rad = Math.tan(THREE.MathUtils.degToRad(Math.min(48, Math.max(5, lt.angle)))) * baseLen * 0.44;
+      // Open cone oriented along +Z, vUv.y=1 at muzzle -> 0 at tip for Fresnel + axial attenuation!
+      const coneGeo = new THREE.CylinderGeometry(0.18, rad, baseLen, 16, 1, true);
+      coneGeo.translate(0, -baseLen / 2, 0);
       coneGeo.rotateX(-Math.PI / 2);
       const beamMat = makeBeamMaterial(lt.color, lt.intensity);
       const beamMesh = new THREE.Mesh(coneGeo, beamMat);
       beamMesh.position.z = 0.25;
       tiltPivot.add(beamMesh);
 
+      // Pooled surface hit pool-of-light decal (aligned to surface normal at exact rayClipBeam hit!)
+      const decalMat = new THREE.MeshBasicMaterial({
+        map: decalTex,
+        color: lt.color,
+        transparent: true,
+        opacity: 0.45,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1
+      });
+      const hitDecal = new THREE.Mesh(decalGeo, decalMat);
+      hitDecal.visible = false;
+      this.decalGroup.add(hitDecal);
+
       panPivot.add(tiltPivot);
       root.add(base, panPivot);
       this.lightGroup.add(root);
-      this.lightRigs.set(lt.id, { root, panPivot, tiltPivot, lens, beamMesh, beamMat, idx });
+      this.lightRigs.set(lt.id, {
+        root, panPivot, tiltPivot, lens, beamMesh, beamMat, hitDecal, decalMat,
+        baseLen, idx, curIntensity: lt.intensity || 1.0
+      });
     });
   }
 
@@ -1044,20 +1153,34 @@ export class ConcertSceneEngine {
 
   rebuildFollowSpot() {
     this._clearGroup(this.followSpotGroup);
-    const mat = makeBeamMaterial(this.state.followSpot.color || "#FFFFFF", 1.5);
-    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 2.4, 44, 16, 1, true), mat);
-    cone.geometry.translate(0, -22, 0);
+    const mat = makeBeamMaterial(this.state.followSpot.color || "#FFFFFF", 1.45);
+    const baseLen = 46;
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 2.4, baseLen, 16, 1, true), mat);
+    cone.geometry.translate(0, -baseLen / 2, 0);
     cone.geometry.rotateX(-Math.PI / 2);
     cone.position.set(0, 19, 26);
-    this.followSpotGroup.add(cone);
-    this.followSpotRig = { cone, mat };
+
+    const decalMat = new THREE.MeshBasicMaterial({
+      map: getSpotDecalTexture(),
+      color: this.state.followSpot.color || "#FFFFFF",
+      transparent: true, opacity: 0.55,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    const decal = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), decalMat);
+    decal.rotation.x = -Math.PI / 2;
+    this.followSpotGroup.add(cone, decal);
+    this.followSpotRig = { cone, mat, decal, decalMat, baseLen };
   }
 
-  // -------------------- SFX PARTICLE SYSTEMS (12 TYPES) --------------------
+  // -------------------- ORGANIC SFX PARTICLE SYSTEMS (NO BOXY CUBES!) --------------------
   rebuildSfx() {
     this._clearGroup(this.sfxGroup);
     this.sfxRigs.clear();
     const density = this.state.settings.sfxDensity || 0.85;
+    const smokeTex = getOrganicSmokeTexture();
+    const flameTex = getFlameTexture();
+    const sparkTex = getSparkTexture();
+    const ribbonGeo = new THREE.PlaneGeometry(0.22, 0.52);
 
     for (const fx of this.state.sfx) {
       const root = new THREE.Group();
@@ -1070,45 +1193,90 @@ export class ConcertSceneEngine {
       );
       root.add(nozzle);
 
-      const baseCount = fx.kind === "confetti" || fx.kind === "snow" || fx.kind === "aerial_fireworks" ? 95 : fx.kind === "dry_ice" || fx.kind === "smoke" ? 42 : 58;
+      // Fluttering 3D Confetti Ribbons using InstancedMesh (real tumbling ribbons, NOT square points!)
+      if (fx.kind === "confetti") {
+        const count = Math.max(24, Math.round(90 * density));
+        const rMat = new THREE.MeshBasicMaterial({ color: "#ffffff", side: THREE.DoubleSide });
+        const inst = new THREE.InstancedMesh(ribbonGeo, rMat, count);
+        const palette = ["#FF2E93", "#00E5FF", "#FFE600", "#00FF87", "#B400FF", "#FFFFFF"];
+        const cTmp = new THREE.Color();
+        const pos = [];
+        const vels = [];
+        const rots = [];
+        const ages = new Float32Array(count);
+        for (let i = 0; i < count; i += 1) {
+          cTmp.set(palette[i % palette.length]);
+          inst.setColorAt(i, cTmp);
+          pos.push(new THREE.Vector3(0, -999, 0));
+          vels.push(new THREE.Vector3());
+          rots.push(new THREE.Vector3(Math.random() * 6, Math.random() * 6, Math.random() * 6));
+          ages[i] = Math.random();
+        }
+        inst.instanceColor.needsUpdate = true;
+        root.add(inst);
+        this.sfxGroup.add(root);
+        this.sfxRigs.set(fx.id, { root, isConfetti: true, inst, pos, vels, rots, ages, burstTimer: 0, count, kind: fx.kind });
+        continue;
+      }
+
+      const isSmoke = fx.kind === "smoke" || fx.kind === "dry_ice" || fx.kind === "co2_cryo";
+      const isFlame = fx.kind === "flame" || fx.kind === "moving_flame";
+      const isSpark = fx.kind === "pyro" || fx.kind === "waterfall_pyro" || fx.kind === "aerial_fireworks";
+
+      const baseCount = fx.kind === "snow" || fx.kind === "aerial_fireworks" ? 90 : isSmoke ? 44 : 58;
       const count = Math.max(16, Math.round(baseCount * density));
       const positions = new Float32Array(count * 3);
       const vels = [];
       const ages = new Float32Array(count);
+      const phases = new Float32Array(count);
       for (let i = 0; i < count; i += 1) {
         positions[i * 3 + 1] = -999;
         vels.push(new THREE.Vector3());
         ages[i] = Math.random();
+        phases[i] = Math.random() * Math.PI * 2;
       }
       const pGeo = new THREE.BufferGeometry();
       pGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
       const colMap = {
-        flame: "#ff6d1f", moving_flame: "#ff5500", pyro: "#ffd166", waterfall_pyro: "#ffbe3b",
-        confetti: "#ff5ea8", co2_cryo: "#e0f7ff", snow: "#f8fafc", bubbles: "#80d8ff",
-        aerial_fireworks: "#ff2e93", dry_ice: "#cbd5e1", smoke: "#9bb0cc", laser_grid: "#00ff87"
+        flame: "#ffae42", moving_flame: "#ff9933", pyro: "#ffd57e", waterfall_pyro: "#ffc94f",
+        co2_cryo: "#e8fbff", snow: "#f8fafc", bubbles: "#90e0ff",
+        aerial_fireworks: "#ff4ca8", dry_ice: "#d8e2f0", smoke: "#b8c9e0", laser_grid: "#00ff87"
       };
-      const szMap = { smoke: 2.8, dry_ice: 3.4, co2_cryo: 2.0, flame: 1.25, moving_flame: 1.2, aerial_fireworks: 0.85 };
+      const szMap = { smoke: 5.2, dry_ice: 5.6, co2_cryo: 3.4, flame: 2.3, moving_flame: 2.2, pyro: 1.05, waterfall_pyro: 0.95, aerial_fireworks: 1.35 };
+      const chosenMap = isFlame ? flameTex : isSpark ? sparkTex : smokeTex;
+
       const pMat = new THREE.PointsMaterial({
-        color: colMap[fx.kind] || "#cbd5e1",
-        size: szMap[fx.kind] || 0.55,
+        map: chosenMap,
+        color: colMap[fx.kind] || "#d8e2f0",
+        size: szMap[fx.kind] || 1.2,
         transparent: true,
-        opacity: fx.kind === "smoke" || fx.kind === "dry_ice" ? 0.25 : 0.92,
-        blending: fx.kind === "smoke" || fx.kind === "dry_ice" || fx.kind === "confetti" || fx.kind === "snow" ? THREE.NormalBlending : THREE.AdditiveBlending,
-        depthWrite: false
+        opacity: fx.kind === "smoke" || fx.kind === "dry_ice" ? 0.34 : isFlame ? 0.86 : 0.92,
+        blending: isSmoke || fx.kind === "snow" ? THREE.NormalBlending : THREE.AdditiveBlending,
+        depthWrite: false,
+        alphaTest: 0.01
       });
       const points = new THREE.Points(pGeo, pMat);
       root.add(points);
       this.sfxGroup.add(root);
-      this.sfxRigs.set(fx.id, { root, points, pGeo, vels, ages, burstTimer: 0, count, kind: fx.kind });
+      this.sfxRigs.set(fx.id, { root, points, pGeo, pMat, vels, ages, phases, burstTimer: 0, count, kind: fx.kind, isSmoke });
     }
   }
 
   triggerSfxBurst(sfxId = null, seconds = 2.6, chase = false) {
+    const isPyroKind = (k) => k === "pyro" || k === "flame" || k === "moving_flame" || k === "aerial_fireworks";
+    const rehearsing = Boolean(this.state.rehearsal?.active);
     const list = this.state.sfx.filter((fx) => !sfxId || fx.id === sfxId);
     list.sort((a, b) => a.x - b.x);
     let hasPyro = false;
+    let blockedPyro = false;
     list.forEach((fx, i) => {
-      if (fx.kind === "pyro" || fx.kind === "flame" || fx.kind === "moving_flame" || fx.kind === "aerial_fireworks") hasPyro = true;
+      if (isPyroKind(fx.kind)) {
+        if (rehearsing) {
+          blockedPyro = true;
+          return;
+        }
+        hasPyro = true;
+      }
       const rig = this.sfxRigs.get(fx.id);
       if (!rig) return;
       if (chase && list.length > 1) {
@@ -1121,10 +1289,12 @@ export class ConcertSceneEngine {
         rig.burstTimer = Math.max(rig.burstTimer, seconds * (fx.safetyLimit || 0.85));
       }
     });
+    if (blockedPyro) this.cb.onPyroBlocked?.();
     if (hasPyro) {
       this.cameraSystem.addPyroShake(1.0);
       this.crowdSystem.triggerPyroReaction();
       this.performerSystem.triggerPyroSafety();
+      this.cb.onPyroFired?.();
     }
   }
 
@@ -1379,6 +1549,9 @@ export class ConcertSceneEngine {
     } else if (!this.state.lightingConsole.stadiumFloodsOn) {
       this.stadiumFloods.intensity = 0;
     }
+    if (this.state.rehearsal?.active && this.state.rehearsal.workLights) {
+      this.stadiumFloods.intensity = 1.65;
+    }
 
     // Decay LED Flash (Attack/Decay feel)
     if (this.ledFlashTimerMs > 0) {
@@ -1421,7 +1594,10 @@ export class ConcertSceneEngine {
       velocity: this.cameraSystem.currentVelocity,
       hype: this.crowdSystem.hypeLevel,
       crowdCount: this.crowdSystem.totalCount,
-      focalMm: this.state.cameraPanel.focalMm || 22
+      focalMm: this.state.cameraPanel.focalMm || 22,
+      drawCalls: this.renderer.info.render.calls,
+      geometries: this.renderer.info.memory.geometries,
+      pixelRatio: this.renderer.getPixelRatio()
     });
 
     if (this.state.pip.enabled && this.pipCtx && this.frameCount % 2 === 0) this._renderPipFeed();
@@ -1438,6 +1614,15 @@ export class ConcertSceneEngine {
       const fps = Math.round((this.frameCount * 1000) / (now - this.lastFpsTime));
       this.frameCount = 0;
       this.lastFpsTime = now;
+      if (this.state.settings.drsEnabled) {
+        const curPr = this.renderer.getPixelRatio();
+        const maxPr = Math.min(window.devicePixelRatio || 1, this.state.hdMode ? 2 : 1.5);
+        if (fps < 28 && curPr > 0.75) {
+          this.renderer.setPixelRatio(Math.max(0.75, +(curPr - 0.15).toFixed(2)));
+        } else if (fps >= 48 && curPr < maxPr) {
+          this.renderer.setPixelRatio(Math.min(maxPr, +(curPr + 0.1).toFixed(2)));
+        }
+      }
       this.cb.onFps?.(fps);
     }
   }
@@ -1465,7 +1650,8 @@ export class ConcertSceneEngine {
         this.desiredCamPos.copy(this.cameraSystem._rigPos);
         this.desiredCamTarget.copy(this.cameraSystem._rigTarget);
       }
-      this.cameraSystem.applyTrackTarget(this.desiredCamTarget, this.state, this.elapsed);
+      const activeVocalPos = this.performerSystem.getActiveVocalistPosition(this.elapsed);
+      this.cameraSystem.applyTrackTarget(this.desiredCamTarget, this.state, this.elapsed, activeVocalPos);
 
       if (cp.transition === "cut" && !rigActive) {
         this.curCamPos.copy(this.desiredCamPos);
@@ -1490,13 +1676,71 @@ export class ConcertSceneEngine {
 
   _updateMechanicals(dt) {
     const stH = this.state.stage.height;
-    const speed = Math.max(0.4, 3.6 / Math.max(0.5, this.state.mechControl.motorSpeedSec || 2.0));
+    const mc = this.state.mechControl || {};
+    const speedSec = mc.speedPreset === "pop" ? 0.8 : mc.speedPreset === "dramatic" ? 8.0 : Math.max(0.5, mc.motorSpeedSec || 2.0);
+    const speed = THREE.MathUtils.clamp(4.0 / speedSec, 0.3, 8.5);
+    const lerpAlpha = Math.min(1, dt * speed);
+
     for (const m of this.state.mechanicals) {
-      m.value = THREE.MathUtils.lerp(m.value, m.targetValue, Math.min(1, dt * speed));
+      if (typeof m.targetHeightMeters === "number") {
+        if (typeof m.heightMeters !== "number") m.heightMeters = getLiftHeightMeters(m);
+        m.heightMeters = THREE.MathUtils.lerp(m.heightMeters, m.targetHeightMeters, lerpAlpha);
+        m.value = THREE.MathUtils.clamp(m.heightMeters / 4.2, 0, 1);
+      } else {
+        m.value = THREE.MathUtils.lerp(m.value, m.targetValue, lerpAlpha);
+        if (typeof m.heightMeters === "number") m.heightMeters = m.value * 4.2;
+      }
+
       const rig = this.mechRigs.get(m.id);
       if (!rig) continue;
-      if (rig.kind === "lift") rig.group.position.y = stH + 0.1 + m.value * 4.2;
-      else if (rig.kind === "open_stage") {
+      if (rig.kind === "lift") {
+        const hMeters = getLiftHeightMeters(m);
+        const topY = getLiftTopY(m, stH);
+        const platCenterY = topY - 0.24;
+        rig.platGroup.position.y = platCenterY;
+
+        // Auto-Pop Safety Guardrails (> +2.0m aerial lift)
+        if (rig.rails) {
+          rig.rails.visible = hMeters > 1.8;
+          if (rig.rails.visible) {
+            const sY = THREE.MathUtils.clamp((hMeters - 1.8) / 0.8, 0.05, 1.0);
+            rig.rails.scale.y = sY;
+          }
+        }
+
+        // Multi-stage telescopic hydraulic cylinders span from pit floor to lift underside
+        const span = Math.max(0.25, (topY - 0.48) - rig.pitFloorY);
+        rig.cylSegments.forEach((segs) => {
+          const segH = span / segs.length + 0.18;
+          segs.forEach((cyl, sIdx) => {
+            cyl.scale.y = segH;
+            cyl.position.y = rig.pitFloorY + (sIdx + 0.5) * (span / segs.length);
+          });
+        });
+
+        // Animated Scissor-Lift Cross Truss
+        const scissorSpan = Math.max(0.4, span);
+        rig.scissorA.scale.y = Math.hypot(scissorSpan, 2.2);
+        rig.scissorB.scale.y = Math.hypot(scissorSpan, 2.2);
+        const angle = Math.atan2(2.2, scissorSpan);
+        rig.scissorA.position.y = rig.pitFloorY + scissorSpan * 0.5;
+        rig.scissorB.position.y = rig.pitFloorY + scissorSpan * 0.5;
+        rig.scissorA.rotation.z = angle;
+        rig.scissorB.rotation.z = -angle;
+
+        // Aerial Guide Cables (> +4.0m)
+        if (rig.cables) {
+          const showCables = hMeters > 4.0;
+          rig.cables.forEach((c) => {
+            c.line.visible = showCables;
+            if (showCables) {
+              const posAttr = c.line.geometry.attributes.position;
+              posAttr.setY(1, topY);
+              posAttr.needsUpdate = true;
+            }
+          });
+        }
+      } else if (rig.kind === "open_stage") {
         rig.left.position.x = -rig.baseWidth / 4 - m.value * 4.5;
         rig.right.position.x = rig.baseWidth / 4 + m.value * 4.5;
       }
@@ -1509,27 +1753,99 @@ export class ConcertSceneEngine {
   _updatePropsAnimation(dt, energy) {
     const t = this.elapsed;
     const refs = this.propAnimRefs;
-    if (refs.artist) {
-      refs.artist.position.y = this.state.stage.height + 0.1 + Math.abs(Math.sin(t * 3.8)) * 0.16 * energy;
+    const stH = this.state.stage.height;
+
+    // 1. Move props attached to moving lifts (-4.5m..+12.0m) seamlessly!
+    if (refs.liftProps?.length) {
+      for (const lp of refs.liftProps) {
+        const m = this.state.mechanicals.find((x) => x.id === lp.mechId);
+        if (m) lp.obj.position.y = getLiftTopY(m, stH) + lp.baseOffset;
+      }
     }
-    refs.dancers.forEach((d) => {
-      d.group.position.y = d.baseY + Math.abs(Math.sin(t * 4.8 + d.phase)) * 0.25 * energy;
-      d.group.position.x = d.baseX + Math.sin(t * 2.2 + d.phase) * 0.55;
-    });
-    refs.balloons.forEach((b) => {
-      b.mesh.position.y = 3.8 + Math.abs(Math.sin(t * 1.4 + b.phase)) * 3.2;
-      b.mesh.position.x = b.baseX + Math.sin(t * 0.6 + b.phase) * 1.8;
-    });
-    refs.cubes.forEach((c) => {
-      c.mesh.rotation.y += dt * 0.9;
-      c.mesh.rotation.x += dt * 0.45;
-      c.mesh.position.y = c.baseY + Math.sin(t * 1.3 + c.phase) * 1.2;
-    });
-    refs.kineticPods.forEach((p) => {
-      p.mesh.position.y = p.baseY + Math.sin(t * 1.9 + p.idx * 0.55) * 2.2;
-    });
+
+    // 2. Drum kit vibrating cymbals (spring damped), hi-hat beat toggle, kick LED pulse!
+    if (refs.cymbals?.length) {
+      refs.cymbals.forEach((c) => {
+        if (this.beatPulse > 0.78 && Math.sin(t * 2 + c.phase) > 0.35) {
+          c.vel += 2.6 * dt * 10;
+        }
+        const spring = -26 * c.angle - 3.6 * c.vel;
+        c.vel += spring * dt;
+        c.angle += c.vel * dt;
+        c.pivot.rotation.x = THREE.MathUtils.clamp(c.angle, -0.35, 0.35);
+        c.pivot.rotation.z = Math.sin(t * 9 + c.phase) * Math.abs(c.angle) * 0.45;
+      });
+    }
+    if (refs.hiHatTop) {
+      const open = Math.sin(t * 7.5) > 0.55 ? 0.065 : 0.0;
+      refs.hiHatTop.position.y = 0.38 + 1.255 + open * Math.max(0.3, energy);
+    }
+    if (refs.kickDrumHead) {
+      refs.kickDrumHead.scale.setScalar(1 + this.beatPulse * 0.045);
+    }
+    if (refs.kickLedRing) {
+      refs.kickLedRing.material.color.set(this.state.stage.accentColor || "#00E5FF").multiplyScalar(0.55 + this.beatPulse * 1.4);
+    }
+
+    // 3. Grand Piano animated keys & live lid angle
+    if (refs.pianoKeys?.length) {
+      for (const k of refs.pianoKeys) {
+        const wave = Math.sin(t * 6.5 + k.idx * 0.85);
+        const dip = wave > 0.75 ? -0.024 * Math.min(1, energy + 0.25) : 0;
+        k.mesh.position.y = k.baseY + dip;
+      }
+    }
+    if (refs.pianoLid) {
+      const targetLid = THREE.MathUtils.clamp(Number(this.state.props.pianoLidAngle ?? 1.0), 0, 1);
+      refs.pianoLid.rotation.z = THREE.MathUtils.lerp(refs.pianoLid.rotation.z, targetLid * 0.56, Math.min(1, dt * 4));
+      if (refs.pianoPropStick) refs.pianoPropStick.visible = refs.pianoLid.rotation.z > 0.09;
+    }
+
+    // 4. DJ Booth 33 RPM spinning platters + VU meter bars + waveform screen
+    if (refs.djPlatters?.length) {
+      const rpm33 = 3.45; // rad/s (~33 RPM)
+      refs.djPlatters.forEach((pl) => { pl.rotation.y -= dt * rpm33; });
+    }
+    if (refs.djVuBars?.length) {
+      refs.djVuBars.forEach((b) => {
+        const lvl = Math.max(0.15, Math.min(1.5, 0.25 + energy * 1.1 * Math.abs(Math.sin(t * 8 + b.idx * 0.75))));
+        b.mesh.scale.y = lvl;
+      });
+    }
+    if (refs.djWaveCtx && this.frameCount % 3 === 0) {
+      const ctx = refs.djWaveCtx, w = refs.djWaveCanvas.width, h = refs.djWaveCanvas.height;
+      ctx.fillStyle = "#080b18"; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "#00E5FF"; ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 8) {
+        const y = h / 2 + Math.sin(x * 0.06 + t * 9) * (10 + energy * 18);
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      refs.djWaveTex.needsUpdate = true;
+    }
+
+    if (refs.balloons) {
+      refs.balloons.forEach((b) => {
+        b.mesh.position.y = 3.8 + Math.abs(Math.sin(t * 1.4 + b.phase)) * 3.2;
+        b.mesh.position.x = b.baseX + Math.sin(t * 0.6 + b.phase) * 1.8;
+      });
+    }
+    if (refs.cubes) {
+      refs.cubes.forEach((c) => {
+        c.mesh.rotation.y += dt * 0.9;
+        c.mesh.rotation.x += dt * 0.45;
+        c.mesh.position.y = c.baseY + Math.sin(t * 1.3 + c.phase) * 1.2;
+      });
+    }
+    if (refs.kineticPods) {
+      refs.kineticPods.forEach((p) => {
+        p.mesh.position.y = p.baseY + Math.sin(t * 1.9 + p.idx * 0.55) * 2.2;
+      });
+    }
     const pulse = 1 + this.beatPulse * 0.22;
-    refs.subCones.forEach((sc) => sc.scale.setScalar(pulse));
+    refs.subCones?.forEach((sc) => sc.scale.setScalar(pulse));
+    refs.ampWoofers?.forEach((w) => w.scale.setScalar(1 + this.beatPulse * 0.14));
   }
 
   _updateLights(dt, energy) {
@@ -1540,13 +1856,26 @@ export class ConcertSceneEngine {
     const t = this.elapsed * speed;
     const thick = lc.thickness ?? 1.0;
     const rainbow = pat === "RAINBOW_CHASE";
+    const haze = THREE.MathUtils.clamp(this.state.hazeDensity ?? 0.48, 0, 1);
+    const frost = lc.frostFilter ? 1.0 : 0.0;
+    const dayScale = this.state.skyMode === "daylight" ? 0.55 : this.state.skyMode === "sunset" ? 0.82 : 1.08;
+    const goboMap = { none: 0, star: 1, ring: 2, split: 3, bars: 4, dots: 5 };
+    const goboNum = goboMap[lc.gobo] || 0;
+    const duty = THREE.MathUtils.clamp(lc.strobeDutyCycle ?? 0.45, 0.1, 0.9);
+    const kCol = kelvinToColor(lc.colorTempK || 5600, this._kelvinCol);
+    const propBounds = this.propAnimRefs?.propBounds || [];
+    const mainLed = this.state.ledScreens[0];
 
     for (const lt of this.state.lights) {
       const rig = this.lightRigs.get(lt.id);
       if (!rig) continue;
 
-      rig.beamMesh.visible = lc.beamEnabled && (lt.kind !== "shower" || lc.showerLightsOn);
-      rig.beamMesh.scale.set(thick, thick, 1);
+      const beamVisible = lc.beamEnabled && (lt.kind !== "shower" || lc.showerLightsOn);
+      rig.beamMesh.visible = beamVisible;
+      if (!beamVisible) {
+        if (rig.hitDecal) rig.hitDecal.visible = false;
+        continue;
+      }
 
       let panOsc = 0, tiltOsc = 0;
       const sideSign = lt.x < 0 ? (lc.invertPan ? -1 : 1) : 1;
@@ -1560,27 +1889,87 @@ export class ConcertSceneEngine {
       else if (pat === "CIRCLE") { panOsc = Math.sin(t * 1.9 + rig.idx * 0.5) * 28; tiltOsc = Math.cos(t * 1.9 + rig.idx * 0.5) * 22; }
       else if (pat === "CROSS") { panOsc = Math.sin(t * 1.6) * 32 * sideSign; tiltOsc = Math.cos(t * 1.6) * 10; }
 
+      // Gimbal Mechanical Limits (Pan ±270°, Tilt ±135° prevents piercing truss behind fixture!)
       const over = lc.overshoot ? Math.sin(t * 7 + rig.idx) * 4 : 0;
-      rig.panPivot.rotation.y = THREE.MathUtils.degToRad((lt.pan || 0) + panOsc + over);
-      rig.tiltPivot.rotation.x = THREE.MathUtils.degToRad(-(lt.tilt || -42) + tiltOsc);
+      const panDeg = THREE.MathUtils.clamp((lt.pan || 0) + panOsc + over, -270, 270);
+      const tiltDeg = THREE.MathUtils.clamp(-(lt.tilt || -42) + tiltOsc, -135, 135);
+      rig.panPivot.rotation.y = THREE.MathUtils.degToRad(panDeg);
+      rig.tiltPivot.rotation.x = THREE.MathUtils.degToRad(tiltDeg);
 
-      let strobeOn = 1;
+      // Duty-cycle strobe + LED vs Tungsten amber decay drift!
+      let targetStr = 1.0;
       if (lt.strobeSpeed > 0.1 || lc.shutterStrobe) {
         const hz = Math.max(lt.strobeSpeed || 0, lc.shutterStrobe ? 10 : 0);
-        strobeOn = Math.sin(this.elapsed * hz * Math.PI * 2) > 0.12 ? 1.55 : 0.08;
+        const phase = (this.elapsed * hz) % 1;
+        targetStr = phase < duty ? 1.55 : 0.06;
       }
       const hb = lc.heartbeatPulse ? (0.45 + 0.55 * Math.abs(Math.sin(t * 3.2))) : 1.0;
       const beatMul = lt.beatReactive ? (0.78 + energy * 0.6) : 1.0;
+      const desiredInt = lt.intensity * master * targetStr * beatMul * hb;
+      const decayRate = lc.tungstenDrift ? 6.5 : 30.0;
+      rig.curIntensity = THREE.MathUtils.lerp(rig.curIntensity, desiredInt, Math.min(1, dt * decayRate));
 
+      // Blend fixture color with Kelvin temperature & slight amber drift when tungsten dims down
       if (rainbow) {
         this._tmpColor.setHSL((t * 0.25 + rig.idx * 0.09) % 1, 1.0, 0.55);
-        rig.beamMat.uniforms.uColor.value.copy(this._tmpColor);
-        rig.lens.material.color.copy(this._tmpColor);
       } else {
-        rig.beamMat.uniforms.uColor.value.set(lt.color);
-        rig.lens.material.color.set(lt.color);
+        this._tmpColor.set(lt.color);
       }
-      rig.beamMat.uniforms.uIntensity.value = lt.intensity * master * strobeOn * beatMul * hb;
+      this._tmpColor.lerp(kCol, 0.18);
+      if (lc.tungstenDrift && rig.curIntensity < desiredInt * 0.65) {
+        this._tmpColor.lerp(this._amberDriftCol, 0.35);
+      }
+
+      // Compute exact Anti-Tembus Ray-Clipped beam distance (Floor, Lifts, Split LED, Props!)
+      rig.root.updateMatrixWorld(true);
+      rig.tiltPivot.getWorldPosition(this._rayOrigin);
+      rig.tiltPivot.getWorldQuaternion(this._rayQuat);
+      this._rayDir.set(0, 0, 1).applyQuaternion(this._rayQuat).normalize();
+      const clip = rayClipBeam(this._rayOrigin, this._rayDir, rig.baseLen, this.state, this.ledRigs, propBounds, this._rayOut);
+
+      // Scale beam cone precisely to stop on the surface (zero piercing!)
+      const lenFrac = THREE.MathUtils.clamp(clip.hitLen / rig.baseLen, 0.04, 1.0);
+      const prismBoost = (lc.prismFacets || 1) >= 6 ? 1.48 : (lc.prismFacets || 1) >= 3 ? 1.24 : 1.0;
+      rig.beamMesh.scale.set(thick * prismBoost * (lc.frostFilter ? 1.38 : 1.0), thick * prismBoost * (lc.frostFilter ? 1.38 : 1.0), lenFrac);
+
+      // LED Screen Glare Mitigation (soften beams passing right in front of LED wall)
+      const ledMit = (lc.ledGlareMitigation && mainLed && clip.hitKind === "led") ? 0.58 : 1.0;
+
+      rig.beamMat.uniforms.uColor.value.copy(this._tmpColor);
+      rig.beamMat.uniforms.uIntensity.value = rig.curIntensity;
+      rig.beamMat.uniforms.uHaze.value = haze;
+      rig.beamMat.uniforms.uFrost.value = frost;
+      rig.beamMat.uniforms.uGoboMode.value = goboNum;
+      rig.beamMat.uniforms.uTime.value = this.elapsed;
+      rig.beamMat.uniforms.uDayScale.value = dayScale;
+      rig.beamMat.uniforms.uLedMitigate.value = ledMit;
+      rig.lens.material.color.copy(this._tmpColor);
+
+      // Normal-aligned pooled surface hit pool-of-light decal!
+      if (rig.hitDecal) {
+        const showDecal = clip.hitKind !== "none" && rig.curIntensity > 0.08;
+        rig.hitDecal.visible = showDecal;
+        if (showDecal) {
+          rig.hitDecal.position.set(
+            clip.hitX + clip.nx * 0.05,
+            clip.hitY + clip.ny * 0.05,
+            clip.hitZ + clip.nz * 0.05
+          );
+          this._hitNorm.set(clip.nx, clip.ny, clip.nz);
+          rig.hitDecal.quaternion.setFromUnitVectors(this._decalUp, this._hitNorm);
+          const spotScale = Math.max(0.7, Math.min(2.8, clip.hitLen * 0.09 * thick * (lc.frostFilter ? 1.45 : 1.0)));
+          rig.hitDecal.scale.setScalar(spotScale);
+          rig.decalMat.color.copy(this._tmpColor);
+          rig.decalMat.opacity = Math.min(0.68, rig.curIntensity * 0.34 * dayScale * ledMit);
+        }
+      }
+    }
+
+    // Dynamic LED Screen Area Light Bounce onto performers & stage floor!
+    if (lc.ledAreaBounce && mainLed) {
+      this._tmpColor.set(mainLed.color || "#00E5FF");
+      this.stageWashLight.color.lerp(this._tmpColor, Math.min(1, dt * 3.0));
+      this.stageWashLight.intensity = (120 + energy * 95) * dayScale;
     }
   }
 
@@ -1610,9 +1999,21 @@ export class ConcertSceneEngine {
     };
     const tgt = targets[fs.target] || targets.artist;
     const sy = fs.height === "LOW" ? 9 : fs.height === "MID" ? 15 : 22;
-    this.followSpotRig.cone.position.set(0, sy, 22);
+    const fsPos = this.followSpotRig.cone.position;
+    fsPos.set(0, sy, 22);
     this.followSpotRig.cone.lookAt(tgt);
+
+    // Clip follow spot beam cleanly to hit surface!
+    this._rayDir.subVectors(tgt, fsPos).normalize();
+    const clip = rayClipBeam(fsPos, this._rayDir, this.followSpotRig.baseLen, this.state, this.ledRigs, [], this._rayOut);
+    this.followSpotRig.cone.scale.z = THREE.MathUtils.clamp(clip.hitLen / this.followSpotRig.baseLen, 0.08, 1.0);
     this.followSpotRig.mat.uniforms.uColor.value.set(fs.color || "#FFFFFF");
+    this.followSpotRig.mat.uniforms.uHaze.value = THREE.MathUtils.clamp(this.state.hazeDensity ?? 0.48, 0, 1);
+
+    if (this.followSpotRig.decal) {
+      this.followSpotRig.decal.position.set(tgt.x, Math.max(0.08, tgt.y - 0.1), tgt.z);
+      this.followSpotRig.decalMat.color.set(fs.color || "#FFFFFF");
+    }
   }
 
   _updateLedScreens(dt, energy) {
@@ -1683,38 +2084,97 @@ export class ConcertSceneEngine {
   }
 
   _updateSfx(dt) {
+    const activeLightCol = this.state.lights[0]?.color || "#00E5FF";
+    const windX = Math.sin(this.elapsed * 0.45) * 1.4;
+
     for (const fx of this.state.sfx) {
       const rig = this.sfxRigs.get(fx.id);
       if (!rig) continue;
       if (rig.burstTimer > 0) rig.burstTimer = Math.max(0, rig.burstTimer - dt);
       const emitting = fx.active || rig.burstTimer > 0;
+
+      // Fluttering 3D Confetti Ribbons (InstancedMesh tumbling with wind!)
+      if (rig.isConfetti) {
+        for (let i = 0; i < rig.count; i += 1) {
+          rig.ages[i] += dt * 0.38;
+          if (rig.ages[i] >= 1) {
+            if (emitting) {
+              rig.ages[i] = 0;
+              rig.pos[i].set((Math.random() - 0.5) * 18, 0.4 + Math.random() * 1.5, (Math.random() - 0.5) * 10);
+              rig.vels[i].set((Math.random() - 0.5) * 3.4, -2.0 - Math.random() * 1.8, (Math.random() - 0.5) * 3.2);
+            } else {
+              rig.pos[i].set(0, -999, 0);
+            }
+          } else if (rig.pos[i].y > -100) {
+            const p = rig.pos[i];
+            const v = rig.vels[i];
+            p.x += (v.x + windX + Math.sin(this.elapsed * 3.5 + i) * 1.6) * dt;
+            p.y += v.y * dt;
+            p.z += (v.z + Math.cos(this.elapsed * 2.8 + i) * 0.9) * dt;
+            rig.rots[i].x += dt * 5.2;
+            rig.rots[i].y += dt * 3.4;
+            rig.rots[i].z += dt * 4.1;
+          }
+          this._tmpObj.position.copy(rig.pos[i]);
+          this._tmpObj.rotation.set(rig.rots[i].x, rig.rots[i].y, rig.rots[i].z);
+          this._tmpObj.updateMatrix();
+          rig.inst.setMatrixAt(i, this._tmpObj.matrix);
+        }
+        rig.inst.instanceMatrix.needsUpdate = true;
+        continue;
+      }
+
+      // Organic smoke/dry_ice absorbs stage lighting color!
+      if (rig.isSmoke && fx.kind !== "co2_cryo") {
+        this._tmpColor.set(activeLightCol).lerp(new THREE.Color("#d8e2f0"), 0.52);
+        rig.pMat.color.copy(this._tmpColor);
+      }
+
       const arr = rig.pGeo.attributes.position.array;
       for (let i = 0; i < rig.count; i += 1) {
-        rig.ages[i] += dt * (fx.kind === "smoke" || fx.kind === "dry_ice" ? 0.3 : fx.kind === "flame" || fx.kind === "co2_cryo" ? 1.8 : 0.85);
+        const speedMul = fx.kind === "smoke" || fx.kind === "dry_ice" ? 0.28 : fx.kind === "flame" || fx.kind === "co2_cryo" ? 1.85 : 0.85;
+        rig.ages[i] += dt * speedMul;
         if (rig.ages[i] >= 1) {
           if (emitting) {
             rig.ages[i] = 0;
-            arr[i * 3] = (Math.random() - 0.5) * (fx.kind === "confetti" || fx.kind === "snow" || fx.kind === "dry_ice" ? 18 : 0.6);
-            arr[i * 3 + 1] = fx.kind === "dry_ice" ? 0.15 : 0.25;
-            arr[i * 3 + 2] = (Math.random() - 0.5) * (fx.kind === "confetti" || fx.kind === "snow" ? 10 : 0.6);
-            if (fx.kind === "pyro" || fx.kind === "aerial_fireworks") {
-              rig.vels[i].set((Math.random() - 0.5) * (fx.kind === "aerial_fireworks" ? 14 : 4.5), 10 + Math.random() * 6, (Math.random() - 0.5) * 6);
+            arr[i * 3] = (Math.random() - 0.5) * (fx.kind === "snow" || fx.kind === "dry_ice" ? 18 : 0.65);
+            arr[i * 3 + 1] = fx.kind === "dry_ice" ? 0.14 : 0.28;
+            arr[i * 3 + 2] = (Math.random() - 0.5) * (fx.kind === "snow" || fx.kind === "dry_ice" ? 10 : 0.65);
+            if (fx.kind === "aerial_fireworks") {
+              // Radial spherical burst!
+              const theta = Math.random() * Math.PI * 2;
+              const phi = Math.acos(2 * Math.random() - 1);
+              const spd = 7 + Math.random() * 8;
+              rig.vels[i].set(Math.sin(phi) * Math.cos(theta) * spd, Math.cos(phi) * spd + 8, Math.sin(phi) * Math.sin(theta) * spd);
+            } else if (fx.kind === "pyro") {
+              rig.vels[i].set((Math.random() - 0.5) * 4.4, 10.5 + Math.random() * 6.5, (Math.random() - 0.5) * 4.4);
             } else if (fx.kind === "waterfall_pyro") {
-              rig.vels[i].set((Math.random() - 0.5) * 1.2, -5.5 - Math.random() * 2, 0);
+              rig.vels[i].set((Math.random() - 0.5) * 1.1, -5.8 - Math.random() * 2.2, (Math.random() - 0.5) * 0.6);
             } else if (fx.kind === "flame" || fx.kind === "moving_flame") {
-              rig.vels[i].set(fx.kind === "moving_flame" ? Math.sin(this.elapsed * 3) * 2.5 : (Math.random() - 0.5), 7 + Math.random() * 4, (Math.random() - 0.5));
+              rig.vels[i].set(fx.kind === "moving_flame" ? Math.sin(this.elapsed * 3.2) * 2.8 : (Math.random() - 0.5) * 1.1, 7.2 + Math.random() * 4.2, (Math.random() - 0.5) * 1.1);
             } else if (fx.kind === "co2_cryo") {
-              rig.vels[i].set((Math.random() - 0.5) * 1.1, 13 + Math.random() * 4, (Math.random() - 0.5) * 1.1);
-            } else if (fx.kind === "confetti" || fx.kind === "snow") {
-              rig.vels[i].set((Math.random() - 0.5) * 3, -2.2 - Math.random() * 1.8, (Math.random() - 0.5) * 3);
+              rig.vels[i].set((Math.random() - 0.5) * 1.1, 14.5 + Math.random() * 4.0, (Math.random() - 0.5) * 1.1);
+            } else if (fx.kind === "snow") {
+              rig.vels[i].set((Math.random() - 0.5) * 2.2, -1.9 - Math.random() * 1.5, (Math.random() - 0.5) * 2.2);
+            } else if (fx.kind === "dry_ice") {
+              // Ground-hugging low fog drifting over stage edge!
+              rig.vels[i].set((Math.random() - 0.5) * 2.2, 0.08 + Math.random() * 0.08, 0.9 + Math.random() * 1.2);
             } else {
-              rig.vels[i].set((Math.random() - 0.5) * 1.8, fx.kind === "dry_ice" ? 0.18 : 1.4, (Math.random() - 0.5) * 1.8);
+              rig.vels[i].set((Math.random() - 0.5) * 1.9, 1.55 + Math.random() * 0.8, (Math.random() - 0.5) * 1.9);
             }
           } else arr[i * 3 + 1] = -999;
         } else if (arr[i * 3 + 1] > -100) {
           const v = rig.vels[i];
+          const ph = rig.phases[i];
           if (fx.kind === "pyro" || fx.kind === "aerial_fireworks") v.y -= 9.5 * dt;
-          arr[i * 3] += v.x * dt; arr[i * 3 + 1] += v.y * dt; arr[i * 3 + 2] += v.z * dt;
+          if (fx.kind === "smoke" || fx.kind === "dry_ice") {
+            // Curl turbulence organic sway
+            arr[i * 3] += (v.x + Math.sin(this.elapsed * 1.4 + ph) * 0.9 + windX * 0.4) * dt;
+            arr[i * 3 + 1] += v.y * dt;
+            arr[i * 3 + 2] += (v.z + Math.cos(this.elapsed * 1.2 + ph) * 0.7) * dt;
+          } else {
+            arr[i * 3] += v.x * dt; arr[i * 3 + 1] += v.y * dt; arr[i * 3 + 2] += v.z * dt;
+          }
         }
       }
       rig.pGeo.attributes.position.needsUpdate = true;

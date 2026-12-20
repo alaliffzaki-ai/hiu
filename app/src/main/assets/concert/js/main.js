@@ -32,6 +32,10 @@ class ConcertStageApp {
     this.autosaveTimer = 0;
     this.lastFps = 60;
     this._watchHidden = false;
+    this._econTimer = 0;
+    this._recMotionTimer = 0;
+    this._rehearsalElapsed = 0;
+    this._copiedWaypoints = [];
 
     this.glareOverlay = document.getElementById("glareOverlay");
     this.anamorphicFlare = document.getElementById("anamorphicFlare");
@@ -55,6 +59,9 @@ class ConcertStageApp {
     this.camOpControls = document.getElementById("camOpControls");
     this.fpsBadge = document.getElementById("fpsBadge");
     this.budgetBadge = document.getElementById("budgetBadge");
+    this.liveCoinBadge = document.getElementById("liveCoinBadge");
+    this.telemetryAdv = document.getElementById("telemetryAdv");
+    this.rehearsalHud = document.getElementById("rehearsalHud");
     this.recBadge = document.getElementById("recBadge");
     this.recTimeText = document.getElementById("recTimeText");
     this.compassArrow = document.getElementById("compassArrow");
@@ -84,6 +91,8 @@ class ConcertStageApp {
         this.applyCameraFxOverlays();
       },
       onTelemetry: (tel) => this._onEngineTelemetry(tel),
+      onPyroBlocked: () => this.toast("🔒 Pyro dikunci semasa Rehearsal!"),
+      onPyroFired: () => this._advanceQuest("q_pyro", 1),
       onSpeakerDistance: (dist, fov) => {
         this.audio.updateSpatialDistance(dist, fov);
         const el = document.getElementById("spkDistVal");
@@ -278,7 +287,8 @@ class ConcertStageApp {
     this.applyLightCue(1);
     this.applyPositionPreset(1);
     this.state.ledScreens.forEach((l) => { l.splitAmount = 0; l.liftOffset = 0; });
-    this.state.mechanicals.forEach((m) => { m.targetValue = 0; });
+    this.state.mechanicals.forEach((m) => { m.targetValue = 0; m.targetHeightMeters = 0; });
+    if (this.state.mechControl) this.state.mechControl.targetHeightMeters = 0;
     this.renderTab();
     this.toast("Console RESET ✓");
   }
@@ -422,6 +432,17 @@ class ConcertStageApp {
     document.getElementById("recordToggleBtn")?.addEventListener("click", () => this.toggleRecording());
     document.getElementById("aiDirectorBtn")?.addEventListener("click", () => this.openAiDirector());
     document.getElementById("backstageBtn")?.addEventListener("click", () => this.openBackstage("wardrobe"));
+
+    // Live Rehearsal HUD controls
+    document.getElementById("rehWorkLightBtn")?.addEventListener("click", () => {
+      if (!this.state.rehearsal) return;
+      this.state.rehearsal.workLights = !this.state.rehearsal.workLights;
+      this._syncHudLayout();
+      this.toast(this.state.rehearsal.workLights ? "Work Lights ON" : "Work Lights OFF");
+    });
+    document.getElementById("rehBackBtn")?.addEventListener("click", () => {
+      this.stopRehearsal(true);
+    });
 
     // Virtual Joystick for manual artist movement
     document.querySelectorAll("#artistJoyOverlay [data-ajoy]").forEach((btn) => {
@@ -713,8 +734,67 @@ class ConcertStageApp {
     this.sideDrawer?.classList.toggle("raised", this.state.timelineOpen);
 
     this.pipWindow?.classList.toggle("hidden", !this.state.pip.enabled);
+    this.telemetryAdv?.classList.toggle("hidden", !this.state.settings.showTelemetry);
+    this.updateLiveCoinBadge();
+    const rehActive = Boolean(this.state.rehearsal?.active);
+    this.rehearsalHud?.classList.toggle("hidden", !rehActive);
+    const wlBtn = document.getElementById("rehWorkLightBtn");
+    if (wlBtn) {
+      const on = Boolean(this.state.rehearsal?.workLights);
+      wlBtn.classList.toggle("active", on);
+      wlBtn.textContent = on ? "💡 Work Lights ON" : "💡 Work Lights OFF";
+    }
     this.updatePipHeader();
     this.syncArtistJoystick();
+  }
+
+  updateLiveCoinBadge() {
+    if (!this.liveCoinBadge) return;
+    const eco = this.state.economy || {};
+    const coins = Math.round(eco.coins || 0);
+    const combo = eco.combo || 1;
+    this.liveCoinBadge.textContent = combo > 1 ? `🪙 ${coins} (×${combo})` : `🪙 ${coins}`;
+  }
+
+  _advanceQuest(id, delta = 1, setValue = null) {
+    const quests = this.state.economy?.quests;
+    if (!Array.isArray(quests)) return;
+    const q = quests.find((x) => x.id === id);
+    if (!q || q.claimed) return;
+    const next = setValue !== null ? Math.max(q.progress || 0, Math.round(setValue)) : (q.progress || 0) + delta;
+    q.progress = Math.min(q.target, next);
+  }
+
+  startRehearsal(kind = "vocal") {
+    this.backstage?.close();
+    this.state.rehearsal = {
+      ...(this.state.rehearsal || {}),
+      active: true,
+      kind,
+      workLights: true,
+      countdown: 3,
+      progress: 0,
+      accuracy: 88,
+      durationSec: 30
+    };
+    this._rehearsalElapsed = 0;
+    this.state.sideDrawerOpen = false;
+    this.state.timelineOpen = false;
+    this.state.performers.activeEmote = kind === "dance" ? "pop_dance" : kind === "vocal" ? "sing_emotion" : "idle_groove";
+    this.engine.cutToCamera("cam_stage_front", false);
+    this._syncHudLayout();
+    this.toast(`Rehearsal ${kind.toUpperCase()} dimulakan (Pyro dikunci)`);
+  }
+
+  stopRehearsal(returnToBackstage = false) {
+    if (this.state.rehearsal) {
+      this.state.rehearsal.active = false;
+      this.state.rehearsal.countdown = 0;
+      this.state.rehearsal.progress = 0;
+    }
+    document.getElementById("rehCountdown")?.classList.add("hidden");
+    this._syncHudLayout();
+    if (returnToBackstage) this.openBackstage("training");
   }
 
   openBackstage(tab = "wardrobe") {
@@ -785,6 +865,11 @@ class ConcertStageApp {
     if (hypeBar) hypeBar.style.width = `${Math.round(tel.hype * 100)}%`;
     const cntEl = document.getElementById("crowdCountStat");
     if (cntEl) cntEl.textContent = `${tel.crowdCount} pax`;
+    if (this.telemetryAdv && this.state.settings.showTelemetry) {
+      const lat = typeof this.audio.getLatencyMs === "function" ? this.audio.getLatencyMs() : 0;
+      this.telemetryAdv.textContent = `DC ${tel.drawCalls ?? 0} · GEO ${tel.geometries ?? 0} · ${lat}ms`;
+    }
+    this._advanceQuest("q_hype", 0, Math.round((tel.hype || 0) * 100));
     if (this.state.cameraPanel.broadcastOverlay) {
       const vuL = document.getElementById("bcVuL");
       const vuR = document.getElementById("bcVuR");
@@ -797,6 +882,7 @@ class ConcertStageApp {
   triggerBeatFlash(marker) {
     this.engine.triggerLedFlash(marker?.intensity || 0.95);
     this.engine.beatPulse = Math.max(this.engine.beatPulse, 1.0);
+    this._advanceQuest("q_flash", 1);
   }
 
   _applyTimelineEval(activeMap, isLive) {
@@ -1131,6 +1217,77 @@ class ConcertStageApp {
         if (this.autosaveTimer >= 120) {
           this.autosaveTimer = 0;
           this.saveToLocalStorage(true);
+        }
+      }
+
+      // Live Stage Rehearsal countdown + HUD update
+      const reh = this.state.rehearsal;
+      if (reh?.active) {
+        const cdEl = document.getElementById("rehCountdown");
+        if (reh.countdown > 0) {
+          reh.countdown = Math.max(0, reh.countdown - dt);
+          if (cdEl) {
+            cdEl.classList.remove("hidden");
+            cdEl.textContent = reh.countdown > 0.2 ? String(Math.ceil(reh.countdown)) : "GO!";
+          }
+        } else {
+          cdEl?.classList.add("hidden");
+          this._rehearsalElapsed += dt;
+          const dur = reh.durationSec || 30;
+          reh.progress = Math.min(1, this._rehearsalElapsed / dur);
+          reh.accuracy = Math.max(62, Math.min(99, Math.round(80 + energyNow * 14 + Math.sin(this._rehearsalElapsed * 1.4) * 5)));
+          const kindEl = document.getElementById("rehKindLabel");
+          const timerEl = document.getElementById("rehTimerLabel");
+          const accEl = document.getElementById("rehAccLabel");
+          const barEl = document.getElementById("rehProgressBar");
+          if (kindEl) kindEl.textContent = reh.kind === "dance" ? "💃 LATIHAN TARIAN" : reh.kind === "soundcheck" ? "✅ SOUNDCHECK LIVE" : "🎤 LATIHAN VOKAL";
+          if (timerEl) {
+            const curS = Math.floor(this._rehearsalElapsed);
+            timerEl.textContent = `00:${String(curS).padStart(2, "0")} / 00:${String(dur).padStart(2, "0")}`;
+          }
+          if (accEl) accEl.textContent = `Ketepatan ${reh.accuracy}%`;
+          if (barEl) barEl.style.width = `${Math.round(reh.progress * 100)}%`;
+          if (this._rehearsalElapsed >= dur) {
+            const reward = 80 + Math.round(reh.accuracy * 0.8);
+            this.state.economy.coins = (this.state.economy.coins || 0) + reward;
+            this.updateLiveCoinBadge();
+            this.stopRehearsal(true);
+            this.toast(`Rehearsal tamat! +${reward} Syiling!`);
+          }
+        }
+      }
+
+      // Live Concert Economy (coins + combo scaling while show is playing)
+      if (this.state.timeline.playing && !reh?.active) {
+        this._econTimer += dt;
+        if (this._econTimer >= 1.0) {
+          this._econTimer = 0;
+          const hype = this.engine.crowdSystem.hypeLevel || 0;
+          const combo = hype >= 0.88 ? 5 : hype >= 0.7 ? 3 : hype >= 0.5 ? 2 : 1;
+          const earned = Math.max(1, Math.round(((this.engine.crowdSystem.totalCount || 1000) / 1000) * (1 + hype * 2) * combo));
+          this.state.economy.combo = combo;
+          this.state.economy.coins = (this.state.economy.coins || 0) + earned;
+          this.state.economy.liveEarned = (this.state.economy.liveEarned || 0) + earned;
+          this.updateLiveCoinBadge();
+        }
+      } else if (this.state.economy && this.state.economy.combo !== 1) {
+        this.state.economy.combo = 1;
+        this.updateLiveCoinBadge();
+      }
+
+      // Puppeteer Motion Capture recording (~4 Hz while manual joystick is active)
+      if (this.state.performers?.recordingMotion && this.state.performers?.manualMode) {
+        this._recMotionTimer += dt;
+        if (this._recMotionTimer >= 0.25) {
+          this._recMotionTimer = 0;
+          const lead = this.engine.performerSystem.getActiveVocalistPosition?.(this.engine.elapsed);
+          if (lead) {
+            const arr = this.state.performers.recordedKeyframes || [];
+            if (arr.length < 600) {
+              arr.push({ x: +lead.x.toFixed(2), z: +lead.z.toFixed(2) });
+              this.state.performers.recordedKeyframes = arr;
+            }
+          }
         }
       }
 

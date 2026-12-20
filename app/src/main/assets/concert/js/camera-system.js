@@ -93,20 +93,21 @@ export class CameraRigSystem {
     const fastMul = cp.lensFastMode ? 2.0 : 1.0;
     const t = elapsed * fastMul;
 
-    // Keyframe Path Playback overrides rig when active & >= 2 keyframes
+    // Keyframe Path Playback overrides rig when active & >= 2 keyframes (smooth Catmull-Rom Spline!)
     if (cp.pathPlaying && Array.isArray(cp.pathKeyframes) && cp.pathKeyframes.length >= 2) {
       const kfs = cp.pathKeyframes;
       const total = Math.max(0.5, kfs[kfs.length - 1].t);
       this.pathPlayTime = (this.pathPlayTime + dt * fastMul) % total;
-      let a = kfs[0], b = kfs[1];
-      for (let i = 0; i < kfs.length - 1; i += 1) {
-        if (this.pathPlayTime >= kfs[i].t && this.pathPlayTime <= kfs[i + 1].t) {
-          a = kfs[i]; b = kfs[i + 1]; break;
-        }
+      const u = Math.max(0, Math.min(1, this.pathPlayTime / total));
+      if (kfs.length >= 3) {
+        const posCurve = new THREE.CatmullRomCurve3(kfs.map((k) => new THREE.Vector3(k.x, k.y, k.z)));
+        const tgtCurve = new THREE.CatmullRomCurve3(kfs.map((k) => new THREE.Vector3(k.tx, k.ty, k.tz)));
+        this._rigPos.copy(posCurve.getPointAt(u));
+        this._rigTarget.copy(tgtCurve.getPointAt(u));
+        return true;
       }
-      const span = Math.max(0.01, b.t - a.t);
-      const u = Math.max(0, Math.min(1, (this.pathPlayTime - a.t) / span));
-      const smooth = u * u * (3 - 2 * u); // Ease-In-Out
+      const a = kfs[0], b = kfs[1];
+      const smooth = u * u * (3 - 2 * u);
       this._rigPos.set(
         THREE.MathUtils.lerp(a.x, b.x, smooth),
         THREE.MathUtils.lerp(a.y, b.y, smooth),
@@ -173,6 +174,11 @@ export class CameraRigSystem {
       const a = t * spd;
       this._rigPos.set(sx + Math.sin(a) * rad, sh + 11.5 + Math.sin(a * 2) * 2.5, sz + 6 + Math.cos(a) * rad);
       this._rigTarget.set(sx, sh + 2.2, sz);
+    } else if (rig === "low_angle") {
+      // Dramatic Low-Angle Hero Cam looking upward at performer + overhead truss beams!
+      const pan = Math.sin(t * 0.38) * 3.8;
+      this._rigPos.set(sx + pan, Math.max(1.25, sh - 0.15), sz + (st.depth || 13) * 0.5 + 4.8);
+      this._rigTarget.set(sx, sh + 2.6, sz - 0.5);
     } else {
       return false;
     }
@@ -180,12 +186,17 @@ export class CameraRigSystem {
     return true;
   }
 
-  applyTrackTarget(targetVec, state, elapsed) {
+  applyTrackTarget(targetVec, state, elapsed, activeVocalistPos = null) {
     const mode = state.cameraPanel.autoTrackTarget || "none";
     if (mode === "none") return;
     const st = state.stage;
     if (mode === "artist") {
-      targetVec.set(st.x || 0, (st.height || 1.9) + 1.6 + Math.abs(Math.sin(elapsed * 3.8)) * 0.18, (st.z ?? -11) + 2.8);
+      if (activeVocalistPos) {
+        // Smart Rule-of-Thirds slight headroom (+0.18m) so head is never cropped!
+        targetVec.set(activeVocalistPos.x, activeVocalistPos.y + 0.18, activeVocalistPos.z);
+      } else {
+        targetVec.set(st.x || 0, (st.height || 1.9) + 1.6 + Math.abs(Math.sin(elapsed * 3.8)) * 0.18, (st.z ?? -11) + 2.8);
+      }
     } else if (mode === "bstage") {
       targetVec.set(st.x || 0, (st.height || 1.9) + 1.2, (st.z ?? -11) + 12);
     } else if (mode === "center") {
